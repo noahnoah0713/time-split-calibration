@@ -1,12 +1,13 @@
-# Calibration collapse under time-split validation
+# AUROC survives, calibration fails
+
+Time-split validation of models for drug-induced liver injury and cardiotoxicity.
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23583593.svg)](https://doi.org/10.5281/zenodo.23583593)
 [![checks](https://github.com/noahnoah0713/calibration-collapse-time-split/actions/workflows/checks.yml/badge.svg)](https://github.com/noahnoah0713/calibration-collapse-time-split/actions/workflows/checks.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](environment.yml)
 
-
-Hepatotoxicity (DILIrank) and cardiotoxicity (DICTrank) models lose about
+Drug-induced liver injury (DILIrank) and cardiotoxicity (DICTrank) models lose about
 0.08 AUROC when the held-out set is defined by approval year rather than at
 random. Their expected calibration error more than doubles, and with
 prevalence held equal on both sides of the split it is still 1.37x and 1.21x
