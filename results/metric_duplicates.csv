@@ -4,5 +4,5 @@ calib_slope,3,3,True
 bin_table,3,3,True
 murphy_decomposition,3,3,True
 subsample_to_rate,2,2,True
-ece_mce (별명: ece),1,1,True
-calib_slope_intercept (별명: calib_slope),1,1,True
+ece_mce (alias: ece),1,1,True
+calib_slope_intercept (alias: calib_slope),1,1,True

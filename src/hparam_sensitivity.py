@@ -1,50 +1,60 @@
-"""하이퍼파라미터를 조정해도 보정이 돌아오는가 — 54조합 전수.
+"""Does tuning the hyperparameters bring calibration back - all 54 combinations.
 
-왜 필요한가 (가장 흔한 반론)
----------------------------
-이 논문의 모든 수치는 `_shared.make_model()` 의 고정 설정 하나에서
-나왔다 (n_estimators=400, max_depth=6, learning_rate=0.05, subsample=0.8,
-colsample_bytree=0.8). 한 번도 조정한 적이 없다. 그래서 심사자가 당연히
-묻는다 — "튜닝하지 않은 모델이 과적합해서 확률이 틀어진 것 아닌가."
+Why this is needed (the most common objection)
+----------------------------------------------
+Every number in this paper comes from one fixed setting in
+`_shared.make_model()` (n_estimators=400, max_depth=6, learning_rate=0.05,
+subsample=0.8, colsample_bytree=0.8). It was never tuned. So the referee
+asks the obvious question: has an untuned model overfitted and skewed its
+probabilities?
 
-§9.1 의 32조합은 모델 종류와 분자 표현을 바꾼 것이고 하이퍼파라미터는
-각 모델마다 하나로 고정돼 있다. 즉 이 반론에 대한 답이 저장소에 없다.
+The 32 combinations of §9.1 vary the model type and the molecular
+representation, with one fixed set of hyperparameters per model. The
+repository has no answer to this objection.
 
-이 스크립트가 하는 것
---------------------
-  격자        max_depth {3,6,9} x n_estimators {200,400,800}
+What this script does
+---------------------
+  the grid    max_depth {3,6,9} x n_estimators {200,400,800}
               x learning_rate {0.02,0.05,0.10} x min_child_weight {1,5}
-              = 54조합. 논문의 고정 설정(6,400,0.05,1)이 이 격자 안에 있고,
-              그 조합의 예측이 make_model() 과 같은지 먼저 검사한다.
+              = 54 combinations. The paper's fixed setting (6,400,0.05,1) is
+              inside the grid, and its predictions are first checked against
+              make_model().
 
-  (A) 정직한 선택   학습군(2010년 이전)만으로 고른다. 학습군을 연도순으로
-                    나눠 앞 75%로 적합하고 뒤 25%(학습 시대의 최근 구간)에서
-                    log loss / ECE / AUROC 가 가장 좋은 조합을 고른다.
-                    검증군은 보지 않는다. 그 조합을 학습군 전체로 다시
-                    적합해 검증군에서 평가한다. 실무에서 할 수 있는 최선이다.
+  (A) honest selection  Chosen from the training set (before 2010) alone.
+                        The training set is split by year, the first 75%
+                        fits and the last 25% (the recent part of the
+                        training era) selects the combination with the best
+                        log loss / ECE / AUROC. The held-out set is never
+                        seen. That combination is refitted on the whole
+                        training set and evaluated on the held-out set. It
+                        is the best that can be done in practice.
 
-  (B) 사후 최선     54조합을 검증군에서 직접 평가해 시간분할 ECE 의
-                    최소값을 찾는다. 이것은 검증군을 보고 고르는 것이므로
-                    달성 불가능한 하한이고, 그렇게 표시한다. 목적은 하나다
-                    — "격자 안에 보정을 되돌리는 조합이 존재하는가" 에 답하는
-                    것. 존재하지 않으면 (A)의 실패는 선택 방법의 문제가 아니다.
+  (B) best in hindsight All 54 are evaluated directly on the held-out set
+                        and the lowest time-split ECE is taken. This is
+                        chosen by looking at the held-out set, so it is an
+                        unattainable lower bound and is labelled as such. It
+                        answers one question: does a combination that
+                        restores calibration exist in the grid at all? If
+                        not, the failure of (A) is not a problem of how the
+                        selection was done.
 
-  (C) 대조군        고정 설정과 (A)에서 고른 조합에 대해 §8 과 같은 무작위
-                    분할 대조군을 돌려 ECE 배율을 낸다. 튜닝이 배율을
-                    줄이는지 본다.
+  (C) controls          For the fixed setting and for the combination chosen
+                        in (A), the random-split control of §8 is run and
+                        the ECE ratio computed, to see whether tuning
+                        reduces the ratio.
 
-사용법
+Usage
+-----
+    python src/hparam_sensitivity.py                    # 54 combinations + 50 control repeats
+    python src/hparam_sensitivity.py --ctrl-reps 200    # the control as in §8
+    python src/hparam_sensitivity.py --quick            # the grid cut to 18
+
+Output
 ------
-    python src/hparam_sensitivity.py                    # 격자 54 + 대조군 50회
-    python src/hparam_sensitivity.py --ctrl-reps 200    # 대조군을 §8 과 같게
-    python src/hparam_sensitivity.py --quick            # 격자를 18조합으로 축소
-
-출력
-----
-    results/hparam_sensitivity.csv          54조합 x 2데이터셋
-    results/hparam_sensitivity_ctrl.csv     배율 대조군
+    results/hparam_sensitivity.csv          54 combinations x 2 datasets
+    results/hparam_sensitivity_ctrl.csv     the ratio controls
     results/hparam_sensitivity_summary.txt
-    results/hparam_progress.txt             진행 상황 (실행 중 확인용)
+    results/hparam_progress.txt             progress, readable while it runs
 """
 
 import argparse
@@ -72,9 +82,9 @@ os.makedirs(RES, exist_ok=True)
 log = S.Log()
 
 PROG = os.path.join(RES, "hparam_progress.txt")
-INNER_FRAC = 0.25  # 학습군의 뒤 25% 를 조합 선택에 쓴다
+INNER_FRAC = 0.25  # the last 25% of the training set selects the combination
 FIXED = dict(max_depth=6, n_estimators=400, learning_rate=0.05, min_child_weight=1)
-TOL = 1e-9  # 고정 설정 재현 허용 오차
+TOL = 1e-9  # tolerance for reproducing the fixed setting
 
 
 def grid(quick=False):
@@ -86,14 +96,14 @@ def grid(quick=False):
         dict(max_depth=a, n_estimators=b, learning_rate=c, min_child_weight=d)
         for a, b, c, d in itertools.product(md, ne, lr, mc)
     ]
-    # 고정 설정은 어떤 경우에도 격자에 들어 있어야 비교가 가능하다
+    # the fixed setting has to be in the grid for any comparison to be possible
     if FIXED not in out:
         out.append(dict(FIXED))
     return out
 
 
 def model(cfg, seed=S.SEED):
-    """make_model() 과 나머지 인자를 똑같이 두고 격자 인자만 바꾼다."""
+    """Keep every other argument as make_model() has it and vary only the grid arguments."""
     return XGBClassifier(
         subsample=0.8,
         colsample_bytree=0.8,
@@ -129,7 +139,7 @@ def progress(msg):
 
 
 def control_ratio(X, y, te_n, reps, cfg, rate_te, rate_tr, matched):
-    """§8 과 같은 설계의 무작위 분할 대조군 ECE 평균."""
+    """Mean ECE of a random-split control of the same design as §8."""
     E = []
     for i in range(reps):
         r = np.random.default_rng(S.SEED + i)
@@ -158,14 +168,14 @@ def run(name, fn, G, ctrl_reps):
     tr, te = np.where(tr_m)[0], np.where(te_m)[0]
     rate_te, rate_tr = float(y[te].mean()), float(y[tr].mean())
 
-    # 학습군 내부 시간 분할 — 조합 선택용. 검증군은 전혀 쓰지 않는다.
+    # a time split inside the training set, for selection only. The held-out set is never used.
     order = tr[np.argsort(yr[tr], kind="stable")]
     n_in = int(round(len(order) * INNER_FRAC))
     fit_i, sel_i = order[:-n_in], order[-n_in:]
 
     log("=" * 122)
     log(
-        "%s   학습 %d (내부 적합 %d / 내부 선택 %d, 승인 %d~%d) / 검증 %d"
+        "%s   train %d (inner fit %d / inner selection %d, approved %d-%d) / held out %d"
         % (
             name,
             len(tr),
@@ -180,10 +190,10 @@ def run(name, fn, G, ctrl_reps):
 
     rows = []
     for k, cfg in enumerate(G):
-        # (A) 내부 선택용 지표 — 학습군 안에서만
+        # (A) the selection measures - inside the training set only
         mi = model(cfg).fit(X[fit_i], y[fit_i])
         s_in = score(y[sel_i], mi.predict_proba(X[sel_i])[:, 1])
-        # (B) 사후 평가 — 학습군 전체로 적합해 검증군에서
+        # (B) evaluation in hindsight - fitted on the whole training set, scored on the held-out set
         mf = model(cfg).fit(X[tr], y[tr])
         p_te = mf.predict_proba(X[te])[:, 1]
         s_te = score(y[te], p_te)
@@ -201,18 +211,18 @@ def run(name, fn, G, ctrl_reps):
             % (name, k + 1, len(G), tag(cfg), s_in["logloss"], s_te["ece"])
         )
         if cfg == FIXED:
-            # 논문의 고정 설정을 이 격자가 정확히 재현하는지 확인한다
+            # check that this grid reproduces the paper's fixed setting exactly
             p_ref = S.make_model().fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
             d = float(np.max(np.abs(p_ref - p_te)))
             log(
-                "  고정 설정 재현 검사 (make_model 대비 최대 예측차) %.2e → %s"
-                % (d, "일치" if d < TOL else "**불일치 — 중단**")
+                "  fixed-setting check (largest prediction difference against make_model) %.2e -> %s"
+                % (d, "same" if d < TOL else "**differs - stopping**")
             )
-            assert d < TOL, "고정 설정 재현 실패: 최대차 %.3e" % d
+            assert d < TOL, "failed to reproduce the fixed setting: largest difference %.3e" % d
 
     R = pd.DataFrame(rows)
 
-    # ---- (A) 정직한 선택 결과 ----
+    # ---- (A) the honest selection ----
     pick = {}
     pick["log loss"] = R.loc[R.inner_logloss.idxmin()]
     pick["ECE"] = R.loc[R.inner_ece.idxmin()]
@@ -220,10 +230,19 @@ def run(name, fn, G, ctrl_reps):
     fixed_row = R[R.is_fixed].iloc[0]
 
     log("")
-    log("(A) 학습군만 보고 고른 조합 — 검증군 성능은 선택 후에 본 것이다")
+    log(
+        "(A) chosen from the training set alone - the held-out performance was seen only afterwards"
+    )
     log(
         "%-10s %-22s %12s %12s %10s %10s"
-        % ("선택 기준", "고른 조합", "내부 지표", "검증 ECE", "검증 AUROC", "고정 대비")
+        % (
+            "selection rule",
+            "chosen",
+            "inner measure",
+            "held-out ECE",
+            "held-out AUROC",
+            "against fixed",
+        )
     )
     log("-" * 122)
     for crit, r in pick.items():
@@ -241,24 +260,27 @@ def run(name, fn, G, ctrl_reps):
         )
     log(
         "%-10s %-22s %12s %12.4f %10.4f %10s"
-        % ("(고정)", fixed_row.config, "-", fixed_row.temporal_ece, fixed_row.temporal_auroc, "-")
+        % ("(fixed)", fixed_row.config, "-", fixed_row.temporal_ece, fixed_row.temporal_auroc, "-")
     )
 
-    # ---- (B) 사후 최선 ----
+    # ---- (B) the best in hindsight ----
     best = R.loc[R.temporal_ece.idxmin()]
     rank = int((R.temporal_ece < fixed_row.temporal_ece).sum()) + 1
     log("")
-    log("(B) 검증군을 보고 고른 사후 최선 — 달성 불가능한 하한")
+    log("(B) best chosen by looking at the held-out set - an unattainable lower bound")
     log(
-        "    최소 검증 ECE %.4f (%s), 최대 %.4f, 중앙값 %.4f"
+        "    lowest held-out ECE %.4f (%s), highest %.4f, median %.4f"
         % (best.temporal_ece, best.config, R.temporal_ece.max(), R.temporal_ece.median())
     )
-    log("    고정 설정은 %d조합 중 %d위 (검증 ECE 작은 순)" % (len(R), rank))
-    log("    검증 AUROC 범위 %.4f~%.4f" % (R.temporal_auroc.min(), R.temporal_auroc.max()))
+    log("    of %d combinations the fixed setting ranks %d by held-out ECE" % (len(R), rank))
+    log("    held-out AUROC runs %.4f to %.4f" % (R.temporal_auroc.min(), R.temporal_auroc.max()))
 
-    # ---- (C) 대조군 배율 ----
+    # ---- (C) the control ratios ----
     ctrl = []
-    for lab, cfg_row in (("고정 설정", fixed_row), ("내부 log loss 선택", pick["log loss"])):
+    for lab, cfg_row in (
+        ("fixed setting", fixed_row),
+        ("chosen by internal log loss", pick["log loss"]),
+    ):
         cfg = {k: (int(cfg_row[k]) if k != "learning_rate" else float(cfg_row[k])) for k in FIXED}
         c1, n1 = control_ratio(X, y, len(te), ctrl_reps, cfg, rate_te, rate_tr, matched=False)
         c3, n3 = control_ratio(X, y, len(te), ctrl_reps, cfg, rate_te, rate_tr, matched=True)
@@ -276,13 +298,21 @@ def run(name, fn, G, ctrl_reps):
                 "ratio_R3": float(cfg_row.temporal_ece) / c3 if c3 > 0 else float("nan"),
             }
         )
-        progress("%s 대조군 %s 완료 (R1 %d회, R3 %d회)" % (name, lab, n1, n3))
+        progress("%s control %s done (R1 %d repeats, R3 %d repeats)" % (name, lab, n1, n3))
     C = pd.DataFrame(ctrl)
     log("")
-    log("(C) 같은 조합으로 돌린 무작위 분할 대조군 %d회" % ctrl_reps)
+    log("(C) the same combinations against a %d-repeat random-split control" % ctrl_reps)
     log(
         "%-20s %-22s %10s %10s %8s %10s %8s"
-        % ("조합", "설정", "검증 ECE", "R1 대조", "R1 배율", "R3 대조", "R3 배율")
+        % (
+            "combination",
+            "setting",
+            "held-out ECE",
+            "R1 control",
+            "R1 ratio",
+            "R3 control",
+            "R3 ratio",
+        )
     )
     log("-" * 122)
     for _, r in C.iterrows():
@@ -300,22 +330,26 @@ def run(name, fn, G, ctrl_reps):
         )
     log("")
 
-    # ---- 판정 ----
-    c1_fixed = float(C[C.arm == "고정 설정"].ctrl_R1_ece.iloc[0])
+    # ---- verdict ----
+    c1_fixed = float(C[C.arm == "fixed setting"].ctrl_R1_ece.iloc[0])
     n_below = int((R.temporal_ece <= c1_fixed).sum())
     log(
-        "  격자 %d조합 중 검증 ECE 가 무작위 분할 대조 수준(%.4f) 이하인 것: %d개"
-        % (len(R), c1_fixed, n_below)
+        "  of the %d combinations in the grid, %d reach a held-out ECE at or below the random-split level (%.4f)"
+        % (len(R), n_below, c1_fixed)
     )
     if n_below == 0:
-        log("  → **격자 안에 보정 붕괴를 되돌리는 조합이 없다.** 사후에 검증군을")
-        log("     보고 골라도 마찬가지이므로, 이것은 선택 방법의 문제가 아니다.")
+        log("  -> **no combination in the grid undoes the calibration collapse.** The same")
+        log(
+            "     holds when choosing in hindsight on the held-out set, so this is not a problem of selection."
+        )
     else:
-        log("  → **되돌리는 조합이 있다. 본문에 그 조합과 조건을 명시해야 한다.**")
+        log(
+            "  -> **a combination does undo it. The combination and its conditions belong in the text.**"
+        )
     sel_ok = all(pick[c].temporal_ece >= c1_fixed for c in pick)
     log(
-        "  (A)의 세 선택 기준이 고른 조합도 전부 대조 수준 위인가: %s"
-        % ("예" if sel_ok else "아니오")
+        "  do all three selection rules of (A) also land above the control level: %s"
+        % ("yes" if sel_ok else "no")
     )
     log("")
     return rows, ctrl
@@ -328,15 +362,15 @@ def main():
     a = ap.parse_args()
 
     open(PROG, "w", encoding="utf-8").write(
-        "hparam_sensitivity 진행 기록 — %s\n" % time.strftime("%Y-%m-%d %H:%M")
+        "hparam_sensitivity progress log - %s\n" % time.strftime("%Y-%m-%d %H:%M")
     )
     G = grid(a.quick)
-    log("하이퍼파라미터를 조정해도 보정이 돌아오는가 — %d조합 전수" % len(G))
+    log("Does tuning the hyperparameters bring calibration back - all %d combinations" % len(G))
     log(
-        "고정 설정 %s 를 기준으로 비교한다. 선택은 학습군 안에서만 한다"
-        "(내부 뒤 %.0f%%)." % (tag(FIXED), INNER_FRAC * 100)
+        "Everything is compared against the fixed setting %s. Selection happens inside the training set only"
+        " (the inner last %.0f%%)." % (tag(FIXED), INNER_FRAC * 100)
     )
-    log("대조군 %d회, 시드 %d" % (a.ctrl_reps, S.SEED))
+    log("%d control repeats, seed %d" % (a.ctrl_reps, S.SEED))
     log("")
 
     rows, ctrl = [], []
@@ -352,7 +386,7 @@ def main():
         os.path.join(RES, "hparam_sensitivity_ctrl.csv"), index=False, encoding="utf-8"
     )
     log("=" * 122)
-    log("저장: %s" % os.path.join(RES, "hparam_sensitivity.csv"))
+    log("saved: %s" % os.path.join(RES, "hparam_sensitivity.csv"))
     log("      %s" % os.path.join(RES, "hparam_sensitivity_ctrl.csv"))
     log.save(Path(RES) / "hparam_sensitivity_summary.txt")
 

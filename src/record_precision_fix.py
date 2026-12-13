@@ -1,23 +1,24 @@
-"""2026-10-20 정밀도 수정의 전·후 값을 기록한다.
+"""Record the before and after values of the 2026-10-20 precision fix.
 
-왜 이 파일이 있는가
------------------
-단정밀도 로짓 문제를 고치면(§10.5 참조) 수정 전 값은 어느 결과 파일에도
-남지 않는다. 그런데 보고서는 "기울기가 0.8969 와 0.8962 로 갈려 있었다" 를
-적어야 한다 — 그것이 수정의 근거다. 숫자를 산문에 손으로 박으면 verify9 가
-"근거 불명" 으로 잡고, 잡는 게 맞다. 그래서 전·후 값을 데이터로 남겨
-보고서가 읽게 한다.
+Why this file exists
+--------------------
+Once the single-precision logit problem is fixed (see §10.5) the values from
+before the fix survive in no result file. The report still has to say that
+the slope came out as 0.8969 in one place and 0.8962 in another, because that
+is the evidence for the fix. Typing those numbers into prose makes verify9
+flag them as unsupported, and it is right to. So the before and after values
+are kept as data for the report to read.
 
-비교 대상은 `_backup/precision_20261020/` 의 수정 전 CSV 와 현재
-`results/` 의 수정 후 CSV 다. 백업을 지우면 이 스크립트는 돌지 않으므로,
-백업은 재현 자료의 일부다.
+The comparison is between the pre-fix CSVs in `_backup/precision_20261020/`
+and the current ones in `results/`. Deleting the backup stops this script
+from running, so the backup is part of the reproduction material.
 
-사용법
-------
+Usage
+-----
     python src/record_precision_fix.py
 
-출력
-----
+Output
+------
     results/precision_fix_20261020.csv
 """
 
@@ -32,15 +33,17 @@ RES = os.path.join(ROOT, "results")
 OUT = os.path.join(RES, "precision_fix_20261020.csv")
 
 if not os.path.isdir(BK):
-    # 2026-10-22: 백업이 없으면 실패가 아니라 건너뛴다. rerun_all.sh 의
-    # run() 은 0 이 아닌 종료코드를 받으면 전체를 중단시키므로, 저장소를
-    # 받은 사람이 이 폴더 없이 돌리면 파이프라인이 통째로 멈춘다.
-    # results/precision_fix_20261020.csv 는 저장소에 포함돼 있고 보고서는
-    # 그 사본을 읽으므로, 건너뛰어도 문서 생성에는 지장이 없다.
-    print("건너뜀 — %s 가 없다." % BK)
-    print("  이 스크립트는 2026-10-20 정밀도 수정 **전** 결과와 현재를")
-    print("  비교해 기록을 만든다. 수정 전 스냅샷이 없으면 비교할 것이")
-    print("  없다. results/precision_fix_20261020.csv 의 기존 사본을 쓴다.")
+    # 2026-10-22: a missing backup is a skip, not a failure. run() in
+    # rerun_all.sh aborts the whole pipeline on a non-zero exit code, so
+    # anyone who clones the repository without this folder would be stopped
+    # dead. results/precision_fix_20261020.csv ships with the repository and
+    # the report reads that copy, so skipping does not affect the documents.
+    print("skipped - %s does not exist." % BK)
+    print("  This script compares the results from **before** the 2026-10-20")
+    print("  precision fix with the current ones. Without the pre-fix snapshot")
+    print(
+        "  there is nothing to compare; the existing copy of results/precision_fix_20261020.csv is used."
+    )
     raise SystemExit(0)
 
 
@@ -56,7 +59,7 @@ KEYS = {
 
 def main():
     if not os.path.isdir(BK):
-        raise SystemExit("백업이 없다: %s — 이 기록은 백업이 있어야 만들 수 있다" % BK)
+        raise SystemExit("no backup: %s - this record needs one" % BK)
     rows = []
     for fn, keys in KEYS.items():
         pa, pb = os.path.join(BK, fn), os.path.join(RES, fn)
@@ -67,19 +70,19 @@ def main():
             rows.append(
                 dict(
                     file=fn,
-                    row="(구조)",
+                    row="(structure)",
                     column="-",
                     before=float("nan"),
                     after=float("nan"),
                     abs_diff=float("nan"),
                     changes_4dp=True,
-                    note="행수나 열이 달라 셀 대조를 하지 못했다",
+                    note="row or column counts differ, so no cell comparison was made",
                 )
             )
             continue
         num = [c for c in a.columns if a[c].dtype.kind in "fi"]
         for i in range(len(a)):
-            lab = " / ".join(str(a[k].iloc[i]) for k in keys) if keys else "행 %d" % i
+            lab = " / ".join(str(a[k].iloc[i]) for k in keys) if keys else "row %d" % i
             for c in num:
                 x, y = float(a[c].iloc[i]), float(b[c].iloc[i])
                 if x == y or (x != x and y != y):
@@ -99,18 +102,18 @@ def main():
     d = pd.DataFrame(rows)
     d.to_csv(OUT, index=False)
     n4 = int(d.changes_4dp.sum()) if len(d) else 0
-    print("정밀도 수정 전·후 대조")
-    print("  바뀐 칸 %d개 / 그중 소수 4자리에서 바뀌는 칸 %d개" % (len(d), n4))
+    print("precision fix, before against after")
+    print("  %d cells changed / %d of them at the fourth decimal" % (len(d), n4))
     if n4:
         print()
-        print("%-30s %-34s %-12s %14s %14s" % ("파일", "행", "열", "전", "후"))
+        print("%-30s %-34s %-12s %14s %14s" % ("file", "row", "column", "before", "after"))
         for _, r in d[d.changes_4dp].iterrows():
             print(
                 "%-30s %-34s %-12s %14.8f %14.8f"
                 % (r.file, str(r.row)[:34], r.column, r.before, r.after)
             )
     print()
-    print("저장: %s" % OUT)
+    print("saved: %s" % OUT)
     return 0
 
 

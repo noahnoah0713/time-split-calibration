@@ -1,26 +1,27 @@
 """
-DICTrank (심장독성) 시간분할 재현 실험
+DICTrank (cardiotoxicity) - the time-split experiment repeated.
 
-DILIrank에서 확인된 현상 - 시간분할 시 성능 저하, 특히 항종양제에서 붕괴 -
-가 다른 독성 엔드포인트에서도 나타나는지 검증한다.
+Checks whether what was found in DILIrank - a loss of performance under the
+time split, collapsing among the antineoplastics in particular - appears in
+another toxicity endpoint.
 
-DILIrank 파이프라인의 캐시(SMILES, ATC)를 재사용한다.
+The SMILES and ATC caches of the DILIrank pipeline are reused.
 
-주의 — 이 스크립트는 data/processed/dictrank_processed.csv 를 "다시 만든다".
-구조 필터(apply_structure_filter.py)를 적용한 뒤에 이것을 돌리면 필터가
-되돌아간다. 그래서 rerun_all.sh 의 재실행 목록에서 빠져 있고, 원자료부터
-다시 만들 때만 실행한다.
+Note - this script *rebuilds* data/processed/dictrank_processed.csv. Running
+it after apply_structure_filter.py undoes the filter, so it is left off the
+re-run list in rerun_all.sh and is run only when rebuilding from the source
+data.
 
-그 때문에 예전에는 여기 들어 있던 순열 검정과 ATC 층화 결과만 필터 이전
-값으로 남는 문제가 있었다. 두 분석을 모두 옮겼다.
+That is why the permutation test and the ATC stratification, which used to
+live here, were the only results left at pre-filter values. Both have moved.
 
-    순열 검정  -> src/permutation_test.py  (두 데이터셋 공통, 1,000회)
-    ATC 층화   -> src/atc_kegg.py          (두 데이터셋 공통)
+    permutation test     -> src/permutation_test.py  (both datasets, 1,000 draws)
+    ATC stratification   -> src/atc_kegg.py          (both datasets)
 
-사용법:
+Usage:
     python src/dictrank_pipeline.py
 
-출력:
+Output:
     data/processed/dictrank_processed.csv
     results/dictrank_results.txt
 """
@@ -54,10 +55,10 @@ RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
 SEED, CUTOFF = 42, 2010
-# 순열 반복 수는 src/permutation_test.py 가 관리한다
+# the permutation count is managed by src/permutation_test.py
 rng = np.random.default_rng(SEED)
 
-# ATC_NAMES 는 층화 분석과 함께 src/atc_kegg.py 로 옮겼다.
+# ATC_NAMES moved to src/atc_kegg.py along with the stratification.
 
 SALT_WORDS = {
     "hydrochloride",
@@ -154,14 +155,14 @@ def pick_smiles(p):
 def fetch_smiles(names):
     cache_f = PROC / "smiles_cache.json"
     cache = json.loads(cache_f.read_text()) if cache_f.exists() else {}
-    log(f"기존 SMILES 캐시: {len(cache)}건 (DILIrank에서 재사용)")
+    log(f"existing SMILES cache: {len(cache)} entries (reused from DILIrank)")
 
     todo = [
         n
         for n in dict.fromkeys(names)
         if n not in cache or not (cache.get(n) or {}).get("smiles_raw")
     ]
-    log(f"신규 조회 대상: {len(todo)}건")
+    log(f"to look up: {len(todo)}")
 
     base = "https://pubchem.ncbi.nlm.nih.gov/rest/pug"
     props = "SMILES,MolecularFormula,MolecularWeight,InChIKey"
@@ -190,7 +191,7 @@ def fetch_smiles(names):
     return cache
 
 
-# ------------------------------------------------------------ 승인연도
+# ------------------------------------------------------------ approval year
 def load_fda_years():
     rawd = RAW / "drugsfda"
     prod = pd.read_csv(
@@ -232,7 +233,7 @@ def map_year(name, m_full, m_salt, m_first):
     return None
 
 
-# ------------------------------------------------------------ 공통
+# ------------------------------------------------------------ shared
 def standardize(smi):
     if not isinstance(smi, str):
         return None
@@ -242,7 +243,7 @@ def standardize(smi):
     frags = Chem.GetMolFrags(mol, asMols=True, sanitizeFrags=True)
     if not frags:
         return None
-    # 탄소 조각이 없으면 무기물·금속착물이므로 제외 (baseline.py와 동일 규칙)
+    # no carbon-bearing fragment means an inorganic or a metal complex, so it is dropped (the rule of baseline.py)
     org = [f for f in frags if any(a.GetSymbol() == "C" for a in f.GetAtoms())]
     if not org:
         return None
@@ -284,56 +285,58 @@ def make_model():
     )
 
 
-# (boot_diff 는 ATC 층화와 함께 src/atc_kegg.py 로 옮겨 여기서는 삭제)
+# (boot_diff moved to src/atc_kegg.py with the ATC stratification)
 
 
 # ------------------------------------------------------------------ main
 def main():
     log("=" * 62)
-    log("DICTrank (심장독성) 시간분할 재현 실험")
+    log("DICTrank (cardiotoxicity) - the time-split experiment repeated")
     log("=" * 62)
 
     df = pd.read_excel(RAW / "dictrank_dataset_508.xlsx", sheet_name="Table S1")
     df.columns = [c.strip() for c in df.columns]
     df = df.rename(columns={"Active Ingredient(s)": "CompoundName", "DICT _ Concern": "concern"})
-    log(f"원본: {len(df)}행")
+    log(f"source: {len(df)} rows")
 
     df["label"] = df["concern"].astype(str).str.lower().str.strip()
-    log("\n라벨 분포:")
+    log("\nlabel distribution:")
     log(df["label"].value_counts().to_string())
 
-    # 이진화: most + less = 양성, no = 음성, ambiguous 제외
+    # binarise: most + less = positive, no = negative, ambiguous removed
     df["y"] = df["label"].map({"most": 1, "less": 1, "no": 0})
     df = df.dropna(subset=["y", "CompoundName"]).copy()
     df["y"] = df["y"].astype(int)
-    log(f"\n이진화 후: {len(df)}행 (양성 {df.y.sum()}, 음성 {len(df)-df.y.sum()})")
+    log(
+        f"\nafter binarisation: {len(df)} rows ({df.y.sum()} positive, {len(df)-df.y.sum()} negative)"
+    )
 
     # SMILES
-    log("\n--- SMILES 확보 ---")
+    log("\n--- fetching SMILES ---")
     names = df["CompoundName"].astype(str).str.strip().tolist()
     cache = fetch_smiles(names)
     df["smiles_raw"] = [(cache.get(n) or {}).get("smiles_raw") for n in names]
     df = df.dropna(subset=["smiles_raw"])
     df["smiles"] = df["smiles_raw"].apply(standardize)
     df = df.dropna(subset=["smiles"])
-    log(f"SMILES 확보: {len(df)}행")
+    log(f"SMILES found: {len(df)} rows")
 
     df["ikey14"] = df["smiles"].apply(lambda s: Chem.MolToInchiKey(Chem.MolFromSmiles(s))[:14])
     n0 = len(df)
-    # 중복 제거 "이전" 스냅샷을 남긴다. src/check_labels.py 가 서로 다른
-    # 화합물이 한 줄로 접히면서 라벨이 버려지지 않았는지 확인하는 데 쓴다.
+    # A snapshot is kept from *before* deduplication. src/check_labels.py uses it
+    # to check that no label was thrown away as different compounds folded onto one row.
     df.to_csv(PROC / "dictrank_prededup.csv", index=False)
 
     df = df.drop_duplicates("ikey14").reset_index(drop=True)
-    log(f"중복 제거: {n0} -> {len(df)}행")
+    log(f"deduplicated: {n0} -> {len(df)} rows")
 
-    # 승인연도
-    log("\n--- 승인연도 매핑 ---")
+    # approval year
+    log("\n--- mapping approval years ---")
     mf, ms, mfw = load_fda_years()
     df["approval_year"] = df["CompoundName"].astype(str).apply(lambda n: map_year(n, mf, ms, mfw))
     df = df.dropna(subset=["approval_year"])
     df["approval_year"] = df["approval_year"].astype(int)
-    log(f"승인연도 확보: {len(df)}행")
+    log(f"approval year found: {len(df)} rows")
 
     # ATC
     kf = PROC / "kegg_atc_map.csv"
@@ -351,20 +354,20 @@ def main():
                 )
             )
         )
-        log(f"ATC 확보: {df['atc1'].notna().sum()}/{len(df)}")
+        log(f"ATC found: {df['atc1'].notna().sum()}/{len(df)}")
 
     df.to_csv(PROC / "dictrank_processed.csv", index=False)
 
-    # ---------------------------------------------------- 시간분할
+    # ---------------------------------------------------- time split
     X = featurize(df["smiles"].tolist())
     y = df["y"].values
     tr = df["approval_year"].values < CUTOFF
     te = ~tr
-    log(f"\n학습군(~{CUTOFF-1}): N={tr.sum()}, 양성 {y[tr].mean():.1%}")
-    log(f"검증군({CUTOFF}~): N={te.sum()}, 양성 {y[te].mean():.1%}")
+    log(f"\ntrain (to {CUTOFF-1}): N={tr.sum()}, positive {y[tr].mean():.1%}")
+    log(f"held out ({CUTOFF} on): N={te.sum()}, positive {y[te].mean():.1%}")
 
     if te.sum() < 30 or len(np.unique(y[te])) < 2:
-        log("\n검증군 표본 부족 - 분석 중단")
+        log("\nheld-out set too small - stopping")
         (RES / "dictrank_results.txt").write_text("\n".join(log_lines), encoding="utf-8")
         return
 
@@ -374,14 +377,14 @@ def main():
     auc_t = roc_auc_score(yte, prob)
     pred = (prob >= 0.5).astype(int)
 
-    log("\n--- 시간분할 결과 ---")
+    log("\n--- time-split results ---")
     log(f"  AUROC  {auc_t:.4f}")
     log(f"  AUPRC  {average_precision_score(yte, prob):.4f}")
     log(f"  BalAcc {balanced_accuracy_score(yte, pred):.4f}")
     log(f"  MCC    {matthews_corrcoef(yte, pred):.4f}")
 
-    # 순열 검정 — 계산은 src/permutation_test.py 가 단일 출처로 담당한다.
-    log("\n--- 순열 검정 (src/permutation_test.py 결과 인용) ---")
+    # the permutation test is computed by src/permutation_test.py, the single source.
+    log("\n--- permutation test (quoting src/permutation_test.py) ---")
     pt_path = RES / "permutation_test.csv"
     perm = None
     if pt_path.exists():
@@ -390,53 +393,53 @@ def main():
         if len(_r):
             perm = _r.iloc[0]
     if perm is None:
-        log("  (아직 없음) python src/permutation_test.py 를 실행하면 채워진다.")
+        log("  (not yet available) running python src/permutation_test.py fills this in.")
     else:
-        log(f"  무작위 분할 {int(perm.n_perm_valid)}회 (유효)")
-        log(f"  무작위 평균 AUROC {perm.null_mean:.4f} (SD {perm.null_sd:.4f})")
+        log(f"  {int(perm.n_perm_valid)} random splits (valid)")
+        log(f"  mean random AUROC {perm.null_mean:.4f} (SD {perm.null_sd:.4f})")
         log(f"  ΔAUROC {perm.null_mean - auc_t:+.4f}")
         log(
             f"  p (Phipson-Smyth) = {perm.p_permutation:.4f}  "
-            f"{'*유의*' if perm.p_permutation < 0.05 else '(유의하지 않음)'}"
+            f"{'*significant*' if perm.p_permutation < 0.05 else '(not significant)'}"
         )
         if abs(float(perm.auroc_temporal) - auc_t) > 5e-4:
             log(
-                f"  [주의] permutation_test.csv 의 시간분할 AUROC "
-                f"{perm.auroc_temporal:.4f} 와 여기서 계산한 {auc_t:.4f} 가 "
-                f"다릅니다. 두 스크립트가 같은 CSV 를 보고 있는지 확인하세요."
+                f"  [note] the time-split AUROC in permutation_test.csv "
+                f"({perm.auroc_temporal:.4f}) differs from the {auc_t:.4f} computed here. "
+                f"Check that both scripts are reading the same CSV."
             )
 
-    # ATC 층화
-    # ATC 층화는 src/atc_kegg.py 로 옮겼다. 두 데이터셋을 같은 KEGG 매핑과
-    # 같은 절차로 돌려야 비교가 되고, 이 스크립트는 재실행 목록에서
-    # 빠져 있어 여기 두면 값이 늘 뒤처진다.
-    log("\n--- ATC 층화 ---")
-    log("  src/atc_kegg.py 로 이동 (results/atc_tests.csv 참고)")
+    # ATC stratification
+    # The ATC stratification moved to src/atc_kegg.py. Both datasets have to run
+    # through the same KEGG mapping and the same procedure to be comparable, and
+    # this script is off the re-run list, so values kept here would always lag.
+    log("\n--- ATC stratification ---")
+    log("  moved to src/atc_kegg.py (see results/atc_tests.csv)")
 
     log("\n" + "=" * 62)
-    log("DILIrank 대비 요약")
+    log("summary against DILIrank")
     log("=" * 62)
-    # 예전에는 DILIrank 쪽 숫자를 여기 손으로 적어 두었다. 분석을 다시
-    # 돌리면 틀린 값이 남으므로 결과 파일에서 읽는다.
+    # The DILIrank numbers used to be written in here by hand. Re-running the
+    # analysis would leave stale values, so they are read from the result file.
     if pt_path.exists():
         _pt = pd.read_csv(pt_path)
         for _ds in ("DILIrank", "DICTrank"):
             _r = _pt[_pt.dataset == _ds]
             if not len(_r):
-                log(f"  [{_ds}]  permutation_test.csv 에 행 없음")
+                log(f"  [{_ds}]  no row in permutation_test.csv")
                 continue
             _r = _r.iloc[0]
             log(
-                f"  [{_ds}]  무작위 {_r.null_mean:.3f} / "
-                f"시간분할 {_r.auroc_temporal:.3f} / "
+                f"  [{_ds}]  random {_r.null_mean:.3f} / "
+                f"time split {_r.auroc_temporal:.3f} / "
                 f"Δ {_r.delta_auroc:+.3f} / p={_r.p_permutation:.4f}"
             )
     else:
-        log("  permutation_test.csv 가 아직 없어 비교표를 만들 수 없습니다.")
-        log("  python src/permutation_test.py 를 실행하세요.")
+        log("  permutation_test.csv does not exist yet, so the comparison cannot be built.")
+        log("  Run python src/permutation_test.py.")
 
     (RES / "dictrank_results.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'dictrank_results.txt'}")
+    log(f"\nsaved: {RES/'dictrank_results.txt'}")
 
 
 if __name__ == "__main__":

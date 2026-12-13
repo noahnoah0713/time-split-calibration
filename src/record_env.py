@@ -1,15 +1,16 @@
 """
-실행 환경 기록 — 논문 Reproducibility 절과 실험결과 보고서 §3 의 근거 파일을 만든다.
+Record the run environment - the evidence behind the Reproducibility section
+of the paper and §3 of the results report.
 
-반드시 분석에 쓴 환경(conda env `pharmml`)에서 실행할 것:
+Run this in the environment the analysis used (conda env `pharmml`):
 
     conda activate pharmml
     python src/record_env.py
 
-출력:
-    results/environment.txt    사람이 읽는 표 + 전체 pip freeze
-    results/environment.json   기계가 읽는 형태
-    environment.yml            conda env export (conda 가 있으면)
+Output:
+    results/environment.txt    a readable table plus the full pip freeze
+    results/environment.json   the machine-readable form
+    environment.yml            conda env export, where conda is available
 """
 
 import json
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
-# 보고서 §3 에 적는 순서와 같게 유지한다
+# keep this in the order §3 of the report uses
 CORE = [
     ("RDKit", "rdkit", ("rdkitVersion", "__version__")),
     ("XGBoost", "xgboost", ("__version__",)),
@@ -45,7 +46,7 @@ def ver(mod, attrs):
         v = getattr(m, a, None)
         if v:
             return str(v)
-    return "버전 속성 없음"
+    return "no version attribute"
 
 
 def run(cmd):
@@ -54,7 +55,7 @@ def run(cmd):
             cmd, shell=True, capture_output=True, text=True, timeout=180
         ).stdout.strip()
     except Exception as e:
-        return f"(실행 실패: {e})"
+        return f"(failed: {e})"
 
 
 def main():
@@ -67,19 +68,19 @@ def main():
         "python_executable": sys.executable,
         "platform": platform.platform(),
         "machine": platform.machine(),
-        "conda_env": run("echo $CONDA_DEFAULT_ENV") or "(conda env 아님)",
+        "conda_env": run("echo $CONDA_DEFAULT_ENV") or "(not a conda env)",
         "core": core,
     }
 
     lines = []
-    lines.append("실행 환경 기록")
+    lines.append("run environment")
     lines.append("=" * 70)
-    lines.append(f"기록 시각 (UTC)  {meta['recorded_utc']}")
-    lines.append(f"플랫폼           {meta['platform']} / {meta['machine']}")
+    lines.append(f"recorded (UTC)   {meta['recorded_utc']}")
+    lines.append(f"platform         {meta['platform']} / {meta['machine']}")
     lines.append(f"conda env        {meta['conda_env']}")
-    lines.append(f"python 실행파일  {meta['python_executable']}")
+    lines.append(f"python           {meta['python_executable']}")
     lines.append("")
-    lines.append("핵심 패키지 (보고서 §3 · 논문 Methods 와 대조할 값)")
+    lines.append("core packages (compare with §3 of the report and Methods)")
     lines.append("-" * 70)
     lines.append(f"  {'Python':<16} {py}")
     for label in core:
@@ -88,16 +89,17 @@ def main():
     fails = [k for k, v in core.items() if v.startswith("IMPORT FAIL")]
     lines.append("")
     if fails:
-        lines.append(f"  [경고] import 실패 {len(fails)}건: {', '.join(fails)}")
+        lines.append(f"  [warning] {len(fails)} imports failed: {', '.join(fails)}")
         lines.append(
-            "         분석에 쓴 환경이 맞는지 확인할 것 " "(conda activate pharmml 후 재실행)."
+            "         check that this is the environment the analysis used "
+            "(conda activate pharmml, then run again)."
         )
     else:
-        lines.append("  전부 import 성공 — 이 환경이 분석 환경이다.")
+        lines.append("  every import succeeded - this is the analysis environment.")
 
     lines.append("")
     lines.append("=" * 70)
-    lines.append("pip freeze 전체")
+    lines.append("full pip freeze")
     lines.append("=" * 70)
     lines.append(run(f'"{sys.executable}" -m pip freeze'))
 
@@ -107,7 +109,7 @@ def main():
     )
 
     yml = run("conda env export --no-builds")
-    if yml and not yml.startswith("(실행 실패") and "name:" in yml:
+    if yml and not yml.startswith("(failed") and "name:" in yml:
         (ROOT / "environment.yml").write_text(yml + "\n", encoding="utf-8")
         wrote_yml = True
     else:
@@ -115,12 +117,12 @@ def main():
 
     print("\n".join(lines[: len(core) + 12]))
     print()
-    print(f"저장: {RES/'environment.txt'}")
+    print(f"saved: {RES/'environment.txt'}")
     print(f"      {RES/'environment.json'}")
     print(
         f"      {ROOT/'environment.yml'}"
         if wrote_yml
-        else "      environment.yml — conda env export 실패, 건너뜀"
+        else "      environment.yml - conda env export failed, skipped"
     )
     if fails:
         sys.exit(1)

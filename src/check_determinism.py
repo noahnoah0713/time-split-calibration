@@ -1,43 +1,47 @@
-"""격자 모델 4종이 같은 입력에서 같은 출력을 내는지 비트 단위로 확인한다.
+"""A bit-level check that the four grid models give the same output from the same input.
 
-왜 필요한가
-----------
-2026-09-30 감사에서 §9.1(robustness.py)과 §9.5(grid_calibration.py)의
-"32조합"이 실제로는 다른 격자였음이 드러났다. 원인은 두 파일이 같은 이름의
-모델을 각자 정의해 하이퍼파라미터가 달랐던 것이고(RandomForest
-min_samples_leaf, LightGBM num_leaves 대 max_depth, LogisticRegression
-max_iter), 정의는 _shared.grid_models() 로 합쳤다.
+Why this is needed
+------------------
+The 2026-09-30 audit found that the '32 combinations' of §9.1 (robustness.py)
+and §9.5 (grid_calibration.py) were in fact different grids. The cause was
+that the two files each defined a model of the same name with different
+hyperparameters (RandomForest min_samples_leaf, LightGBM num_leaves against
+max_depth, LogisticRegression max_iter); the definitions were merged into
+_shared.grid_models().
 
-남은 위험은 같은 정의라도 실행마다 값이 달라지는 것이다. LightGBM 은
-스레드 수에 따라 결과가 변하므로 deterministic=True, force_row_wise=True,
-n_jobs=1 을 준다. 이 스크립트는 그 가정을 매번 실제로 검사한다.
+The remaining risk is that one definition still gives different values from
+run to run. LightGBM's result moves with the thread count, so it is given
+deterministic=True, force_row_wise=True, n_jobs=1. This script tests that
+assumption every time.
 
-검사 방법
---------
-robustness.py 가 실제로 쓰는 적재 함수(load)와 표현 함수(rep_ecfp_desc),
-그리고 _shared.grid_models() 를 그대로 불러, 같은 학습/검증 분할에서
-모델을 두 번 적합해 예측확률이 비트 단위로 같은지 본다. 같은 정의를
-쓰는지도 함께 확인한다(robustness.models() 와 grid_calibration 의 모델이
-같은 객체를 만드는지).
+How it checks
+-------------
+It imports the loader (load) and the representation (rep_ecfp_desc) that
+robustness.py actually uses, together with _shared.grid_models(), fits each
+model twice on the same train/validation split and checks whether the
+predicted probabilities agree bit for bit. It also checks that the same
+definition is in use (that robustness.models() and grid_calibration build
+the same object).
 
     python src/check_determinism.py
 
-종료코드 0 = 모두 결정적, 1 = 하나라도 실행마다 다름.
+Exit code 0 = all deterministic, 1 = at least one differs from run to run.
 
-2026-10-20 추가 — 격자 모델만 보던 것을 재보정 사다리(§10) 까지 넓혔다.
-§10.5 를 §10 과 대조하다가 Platt 의 ECE 가 실행마다 3.6e-05 흔들리는 것을
-발견했는데, 이 검사가 그 경로를 보지 않아 놓치고 있었다. 흔들림이 보고
-자리수(소수 4자리) 안이면 실패로 올리지 않고 results/determinism.csv 에
-크기를 기록한다.
+Added 2026-10-20 - what looked only at the grid models now covers the
+recalibration ladder (§10) as well. While checking §10.5 against §10, Platt's
+ECE turned out to move by 3.6e-05 between runs, and this check was missing it
+because it never looked at that path. Movement within the reported precision
+(four decimal places) is not raised as a failure; its size is recorded in
+results/determinism.csv.
 """
 
 import os
 import sys
 
-# 스레드를 1 로 고정한다. 단, --unpinned 로 불렸을 때는 고정하지 않는다 —
-# [5] 가 "실제 분석이 돌아간 조건"(스레드 고정 없음)에서의 재현성을 재기
-# 위해 이 파일을 자식 프로세스로 다시 부르기 때문이다. 고정한 채로 재면
-# 분석 스크립트가 실제로 겪는 흔들림을 못 본다 (2026-10-20).
+# Pin the thread count to 1 - except when called with --unpinned, because
+# [5] re-invokes this file as a child process to measure reproducibility under
+# 'the condition the real analysis ran in' (no thread pinning). Measured with the
+# threads pinned, the movement the analysis scripts actually meet is invisible (2026-10-20).
 if "--unpinned" not in sys.argv:
     for _v in (
         "OMP_NUM_THREADS",
@@ -67,101 +71,102 @@ fails = []
 
 
 def check_single_definition():
-    """두 스크립트가 같은 정의를 쓰는지 (파라미터 문자열 비교)."""
-    print("[1] 모델 정의 단일성")
+    """Whether the two scripts use the same definition (comparing the parameter strings)."""
+    print("[1] a single model definition")
     a = RB.models()
     b = GC.models() if hasattr(GC, "models") else GC.MODELS
     if callable(b):
         b = b()
     ka, kb = sorted(a), sorted(b)
     if ka != kb:
-        fails.append("모델 목록이 다르다: robustness %s vs grid %s" % (ka, kb))
-        print("    *** 모델 목록 불일치 ***")
+        fails.append("the model lists differ: robustness %s against grid %s" % (ka, kb))
+        print("    *** model lists disagree ***")
         return
     for k in ka:
         pa = repr(a[k]().get_params())
         pb = repr(b[k]().get_params())
         ok = pa == pb
-        print("    %-14s %s" % (k, "동일" if ok else "*** 다르다 ***"))
+        print("    %-14s %s" % (k, "same" if ok else "*** differs ***"))
         if not ok:
-            fails.append("%s 하이퍼파라미터가 두 스크립트에서 다르다" % k)
+            fails.append("%s has different hyperparameters in the two scripts" % k)
     print()
 
 
 def check_single_reps():
-    """두 스크립트의 표현이 같은 행렬을 만드는지 (dtype 까지) 확인한다.
+    """Whether the two scripts' representations build the same matrix (dtype included).
 
-    2026-10-01: 모델 정의를 합친 뒤에도 32칸 중 12칸이 어긋났다. 원인은
-    표현 함수의 dtype 이었다 (robustness float32 / grid int8+float64).
-    값은 같아도 정밀도가 다르면 LogisticRegression 과 LightGBM 이 달라진다.
+    2026-10-01: even after merging the model definitions, 12 of the 32 cells
+    disagreed. The cause was the representation's dtype (robustness float32 /
+    grid int8+float64). Equal values at a different precision still move
+    LogisticRegression and LightGBM.
     """
     from rdkit import Chem
 
-    print("[1b] 표현 정의 단일성 (dtype 포함)")
+    print("[1b] a single representation definition (dtype included)")
     df = RB.load(PROC / S.DATASETS[0][1]).head(80)
     smi = list(df["smiles"])
     mols = [Chem.MolFromSmiles(x) for x in smi]
     a, b = RB.REPS, GC.REPS
     if sorted(a) != sorted(b):
-        fails.append("표현 목록이 다르다: %s vs %s" % (sorted(a), sorted(b)))
-        print("    *** 표현 목록 불일치 ***")
+        fails.append("the representation lists differ: %s against %s" % (sorted(a), sorted(b)))
+        print("    *** representation lists disagree ***")
         return
     for k in sorted(a):
         Xa, Xb = a[k](mols), b[k](mols)
         ok = Xa.dtype == Xb.dtype and Xa.shape == Xb.shape and np.array_equal(Xa, Xb)
-        print("    %-12s %-9s %s" % (k, str(Xa.dtype), "동일" if ok else "*** 다르다 ***"))
+        print("    %-12s %-9s %s" % (k, str(Xa.dtype), "same" if ok else "*** differs ***"))
         if not ok:
             fails.append(
-                "표현 %s 가 두 스크립트에서 다르다 "
+                "representation %s differs between the two scripts "
                 "(dtype %s vs %s, shape %s vs %s)" % (k, Xa.dtype, Xb.dtype, Xa.shape, Xb.shape)
             )
-    # 주 분석(featurize)과도 같은가 — 격자의 ECFP4+desc 칸이 주 분석 값과
-    # 같아야 한다는 주장의 근거다.
+    # And against the main analysis (featurize) - this is what supports the claim
+    # that the grid's ECFP4+desc cell has to match the main analysis value.
     Xg, Xf = a["ECFP4+desc"](mols), S.featurize(smi)
     ok = Xg.dtype == Xf.dtype and np.array_equal(Xg, Xf)
-    print("    %-12s %-9s %s" % ("vs 주 분석", str(Xf.dtype), "동일" if ok else "*** 다르다 ***"))
+    print("    %-12s %-9s %s" % ("vs main", str(Xf.dtype), "same" if ok else "*** differs ***"))
     if not ok:
         fails.append(
-            "격자의 ECFP4+desc 가 주 분석 featurize() 와 다르다 "
+            "the grid's ECFP4+desc differs from the main analysis featurize() "
             "(dtype %s vs %s)" % (Xg.dtype, Xf.dtype)
         )
     print()
 
 
 def check_metric_definitions():
-    """같은 이름의 지표 함수가 여러 파일에 복제돼 있다. 전부 같은가.
+    """Metric functions of the same name are duplicated across files. Are they all the same.
 
-    파일에서 해당 def 블록을 떼어 numpy 만 있는 이름공간에서 실행하므로
-    sklearn·rdkit 가 없어도 (calib_slope 만 sklearn 이 필요하다) 돈다.
-    입력에는 구간 경계에 정확히 걸리는 값을 섞는다 — 경계 처리가
-    다르면 거기서 갈린다.
+    The def block is lifted out of the file and run in a namespace holding only
+    numpy, so it works without sklearn or rdkit (only calib_slope needs sklearn).
+    The input mixes in values that land exactly on a bin edge - a different edge
+    rule parts there.
 
-    2026-10-21 확장. 처음에는 ece 만 봤는데, 실제로 복제된 것은 여섯
-    종류였다 — ece 7곳, calib_slope 3곳, bin_table 3곳,
-    murphy_decomposition 3곳, subsample_to_rate 2곳(decompose 는 한
-    곳뿐이다). 특히 subsample_to_rate 는 어떤 행을 고를지 정하는
-    함수라서 두 사본이 갈라지면 지표가 아니라 유병률 맞춤 대조군의
-    구성 자체가 달라진다. 그래서 값이 아니라 뽑힌 인덱스 배열을
-    비교한다.
+    Extended 2026-10-21. It started with ece alone, but six kinds were in fact
+    duplicated - ece in 7 places, calib_slope in 3, bin_table in 3,
+    murphy_decomposition in 3, subsample_to_rate in 2 (decompose is in one place
+    only). subsample_to_rate matters most, because it decides which rows are
+    taken: two copies parting changes not a metric but the composition of the
+    prevalence-matched control itself. So the comparison is of the chosen index
+    array rather than of a value.
     """
     import glob
     import re
 
-    import pandas as pd  # calibration.ece_mce 가 DataFrame 을 만든다
+    import pandas as pd  # calibration.ece_mce builds a DataFrame
     from sklearn.linear_model import LogisticRegression
 
-    print("[1c] 지표 정의 단일성 (복제된 정의가 전부 같은가, 비트 단위)")
+    print("[1c] a single metric definition (are all the duplicates the same, bit for bit)")
     rng = np.random.default_rng(0)
     y = (rng.random(500) < 0.4).astype(int)
     p = rng.random(500)
-    p[:20] = np.linspace(0, 1, 20)  # 구간 경계 포함
+    p[:20] = np.linspace(0, 1, 20)  # bin edges included
     bins_fixed = S.bin_table(y, p)
     idx_all = np.arange(500)
 
     def _rng():
-        return np.random.default_rng(7)  # 사본마다 **같은** 난수열
+        return np.random.default_rng(7)  # the **same** random sequence for every copy
 
-    # (이름, 호출, 기준값, 비교) — 비교는 비트 단위 동일성을 뜻한다.
+    # (name, call, reference value, comparison) - comparison means bit-level equality.
     specs = [
         ("ece", lambda f: float(f(y, p)), float(S.ece(y, p)), lambda a, b: a == b, "%.17g"),
         (
@@ -185,11 +190,11 @@ def check_metric_definitions():
             lambda a, b: a == b,
             None,
         ),
-        # 유병률 세 값을 쓴다. 이 입력(양성 178 / 음성 322)에서
-        # 0.37·0.63 은 n_neg_a 분기, 0.17 은 n_pos_b 분기를 지나고,
-        # 0.17 과 0.63 은 몫이 정수가 아니라 반올림 처리의 차이까지
-        # 드러난다. 0.2·0.3·0.5·0.8 처럼 몫이 딱 맞는 값만 넣으면
-        # round 를 int 로 바꿔치기해도 결과가 같아 못 잡는다 (2026-10-21).
+        # Three prevalence values are used. On this input (178 positive / 322 negative)
+        # 0.37 and 0.63 pass through the n_neg_a branch and 0.17 through n_pos_b, and
+        # for 0.17 and 0.63 the quotient is not an integer, so a difference in the
+        # rounding also shows. With only values whose quotient comes out exact, such as
+        # 0.2/0.3/0.5/0.8, swapping round for int leaves the result unchanged and is missed (2026-10-21).
         (
             "subsample_to_rate",
             lambda f: tuple(
@@ -222,7 +227,9 @@ def check_metric_definitions():
                 exec(m.group(0), g)
                 found.append((base, call(g[name])))
             except Exception as e:
-                fails.append("%s 의 %s 정의를 떼어 실행할 수 없다: %s" % (base, name, e))
+                fails.append(
+                    "the %s definition of %s cannot be lifted out and run: %s" % (base, name, e)
+                )
         n_defs += len(found)
         n_same = sum(1 for _b, _v in found if same_fn(_v, ref))
         dup_rows.append(
@@ -233,21 +240,21 @@ def check_metric_definitions():
                 "all_identical": bool(n_same == len(found)),
             }
         )
-        print("    %s — 정의 %d개  (기준 _shared.%s)" % (name, len(found), name))
+        print("    %s - %d definitions  (reference _shared.%s)" % (name, len(found), name))
         if len(found) < 2:
-            print("        복제 없음 — 비교할 것이 없다")
+            print("        no duplicates - nothing to compare")
         for base, val in found:
             ok = same_fn(val, ref)
             shown = (fmt % val) if fmt else "—"
-            print("        %-32s %-24s %s" % (base, shown, "동일" if ok else "*** 다르다 ***"))
+            print("        %-32s %-24s %s" % (base, shown, "same" if ok else "*** differs ***"))
             if not ok:
-                fails.append("%s 의 %s 가 _shared.%s 와 비트 단위로 다르다" % (base, name, name))
-    print("    복제 정의 총 %d개 확인" % n_defs)
+                fails.append("%s's %s differs bit for bit from _shared.%s" % (base, name, name))
+    print("    %d duplicate definitions checked" % n_defs)
 
     print()
-    # 같은 값을 다른 이름으로 계산하는 사본. 이름으로만 찾으면
-    # 빠진다 — calibration.calib_slope_intercept 가 그래서 10-20
-    # 정밀도 수정에서 누락됐다 (2026-10-21).
+    # Copies that compute the same value under a different name. Searching by name
+    # alone misses them - that is how calibration.calib_slope_intercept was left out
+    # of the 10-20 precision fix (2026-10-21).
     aliases = [
         ("calibration.py", "ece_mce", lambda f: float(f(y, p)[0]), float(S.ece(y, p)), "ece"),
         (
@@ -258,12 +265,12 @@ def check_metric_definitions():
             "calib_slope",
         ),
     ]
-    print("    별명 복제 (이름은 다르지만 같은 값을 내야 하는 것)")
+    print("    aliased duplicates (differently named but have to give the same value)")
     for base, name, call, ref, refname in aliases:
         src = (ROOT / "src" / base).read_text(encoding="utf-8")
         m = re.search(r"\ndef %s\(.*?\n(?=\n\ndef |\n\nclass |\Z)" % name, src, re.S)
         if not m:
-            fails.append("%s 에서 %s 정의를 찾지 못했다" % (base, name))
+            fails.append("the %s definition was not found in %s" % (base, name))
             continue
         g = dict(ns_base)
         g["pd"] = pd
@@ -271,16 +278,16 @@ def check_metric_definitions():
             exec(m.group(0), g)
             val = call(g[name])
         except Exception as e:
-            fails.append("%s.%s 를 떼어 실행할 수 없다: %s" % (base, name, e))
+            fails.append("%s.%s cannot be lifted out and run: %s" % (base, name, e))
             continue
         ok = val == ref
         print(
             "        %-22s %s -> %-24s %s"
-            % (base + "." + name, refname, "%.17g" % val, "동일" if ok else "*** 다르다 ***")
+            % (base + "." + name, refname, "%.17g" % val, "same" if ok else "*** differs ***")
         )
         dup_rows.append(
             {
-                "metric": "%s (별명: %s)" % (name, refname),
+                "metric": "%s (alias: %s)" % (name, refname),
                 "n_defs": 1,
                 "n_identical": int(ok),
                 "all_identical": bool(ok),
@@ -288,52 +295,54 @@ def check_metric_definitions():
         )
         if not ok:
             fails.append(
-                "%s.%s 가 _shared.%s 와 비트 단위로 다르다 "
+                "%s.%s differs bit for bit from _shared.%s "
                 "(%.17g vs %.17g)" % (base, name, refname, val, ref)
             )
-    # 보고서가 이 숫자들을 산문에 직접 적지 않도록 CSV 로 남긴다.
+    # Kept as a CSV so the report does not write these numbers into its prose by hand.
     pd.DataFrame(dup_rows, columns=["metric", "n_defs", "n_identical", "all_identical"]).to_csv(
         ROOT / "results" / "metric_duplicates.csv", index=False
     )
-    print("    기록: results/metric_duplicates.csv  (%d행)" % len(dup_rows))
+    print("    written: results/metric_duplicates.csv  (%d rows)" % len(dup_rows))
     print()
 
 
 def check_precision():
-    """로짓·보정기울기 계산이 입력 dtype 에 상관없이 float64 인가.
+    """Whether the logit and calibration-slope computations are float64 whatever the input dtype.
 
-    왜 필요한가 — 2026-10-20. XGBoost 의 predict_proba 는 float32 를
-    돌려준다. 로짓 변환이 입력을 캐스팅하지 않으면 그 뒤의 로지스틱 적합이
-    단정밀도로 일어나고, 같은 지표가 어디서 왔는지에 따라 정밀도가
-    달라진다. 실제로 §10 의 Platt 계수가 §10.5 와 2.1e-04 어긋나 있었고
-    (src/diff_ladder.py 단계 10 이 찾아냈다), 원인을 두 번 엉뚱하게
-    추측한 뒤에야 찾았다. 캐스팅 누락은 다음 일곱 군데였다 —
-    recalibration.to_logit·calib_line, recalibration_sensitivity.logit,
-    tiebreak_sensitivity.to_logit, _shared.calib_slope,
-    prevalence_control.calib_slope, robustness.calib_slope.
+    Why this is needed - 2026-10-20. XGBoost's predict_proba returns float32.
+    If the logit transform does not cast its input, the logistic fit that
+    follows happens in single precision, and the same metric differs in
+    precision depending on where it came from. §10's Platt coefficients were in
+    fact 2.1e-04 off from §10.5 (src/diff_ladder.py step 10 found it), and two
+    wrong guesses at the cause came first. The missing cast was in these seven
+    places - recalibration.to_logit and calib_line,
+    recalibration_sensitivity.logit, tiebreak_sensitivity.to_logit,
+    _shared.calib_slope, prevalence_control.calib_slope,
+    robustness.calib_slope.
 
-    검사 방법 — float32 배열 p 와 그것을 미리 float64 로 넓힌 배열을
-    넣어 결과를 비교한다. 두 입력은 같은 수이므로, 함수가 내부에서
-    float64 로 올리면 결과가 비트 단위로 같고, 올리지 않으면 앞쪽만
-    단정밀도로 계산되어 달라진다.
+    How it checks - a float32 array p and the same array widened to float64 are
+    passed in and the results compared. The two inputs are the same numbers, so
+    if the function widens to float64 internally the results agree bit for bit,
+    and if it does not, the early part is computed in single precision and they
+    differ.
 
-    (처음에는 float32 와 별개의 float64 난수를 넣어 비교했는데, 그 둘은
-    애초에 다른 수여서 캐스팅이 있어도 달라진다 — 검사가 전부 실패로
-    나왔다. 2026-10-20 수정.)
+    (At first a float32 array and a separate float64 random array were compared,
+    but those are different numbers to begin with, so they differ even with the
+    cast in place - every check came out as a failure. Fixed 2026-10-20.)
     """
     import glob
     import re
 
-    print("[1d] 정밀도 — float32 입력과 float64 입력이 같은 결과를 내는가")
+    print("[1d] precision - do a float32 input and a float64 input give the same result")
     rng = np.random.default_rng(1)
     p32 = (rng.random(300) * 0.998 + 0.001).astype(np.float32)
-    p64 = p32.astype(np.float64)  # **같은 수**를 넓힌 것
+    p64 = p32.astype(np.float64)  # the **same numbers** widened
     y = (rng.random(300) < 0.45).astype(int)
     n_ok = 0
     for f in sorted(glob.glob(str(ROOT / "src" / "*.py"))):
         src = Path(f).read_text(encoding="utf-8")
-        # calib_slope_intercept 는 10-20 에 빠졌다 — 이름이 달라서
-        # 목록에 안 걸렸고, 실제로 캐스팅이 없었다 (2026-10-21).
+        # calib_slope_intercept was left out on 10-20 - a different name kept it off
+        # the list, and it did have no cast (2026-10-21).
         for nm in ("to_logit", "logit", "calib_slope", "calib_line", "calib_slope_intercept"):
             m = re.search(r"\ndef %s\(.*?\n(?=\n\ndef |\n\nclass |\Z)" % nm, src, re.S)
             if not m:
@@ -349,7 +358,9 @@ def check_precision():
                 a = fn(y, p32) if nm.startswith("calib") else fn(p32)
                 b = fn(y, p64) if nm.startswith("calib") else fn(p64)
             except Exception as e:
-                fails.append("%s / %s 를 떼어 실행할 수 없다: %s" % (os.path.basename(f), nm, e))
+                fails.append(
+                    "%s / %s cannot be lifted out and run: %s" % (os.path.basename(f), nm, e)
+                )
                 continue
             a = np.asarray(a, dtype=np.float64)
             b = np.asarray(b, dtype=np.float64)
@@ -357,20 +368,20 @@ def check_precision():
             mx = float(np.max(np.abs(a - b))) if a.size else 0.0
             n_ok += 1
             print(
-                "    %-32s %-11s %s  최대차 %.3e"
-                % (os.path.basename(f), nm, "동일" if same else "*** 다르다 ***", mx)
+                "    %-32s %-11s %s  max diff %.3e"
+                % (os.path.basename(f), nm, "same" if same else "*** differs ***", mx)
             )
             if not same:
                 fails.append(
-                    "%s / %s 가 float32 입력을 내부에서 float64 로 "
-                    "올리지 않는다 (최대차 %.3e) — 캐스팅을 넣을 것" % (os.path.basename(f), nm, mx)
+                    "%s / %s does not widen a float32 input to float64 "
+                    "internally (max diff %.3e) - add the cast" % (os.path.basename(f), nm, mx)
                 )
-    print("    확인한 함수 %d개" % n_ok)
+    print("    %d functions checked" % n_ok)
     print()
 
 
 def check_determinism():
-    print("[2] 두 번 적합 결과 비트 단위 동일성")
+    print("[2] bit-level equality of two fits")
     for ds, fn in S.DATASETS:
         df = RB.load(PROC / fn)
         from rdkit import Chem
@@ -378,13 +389,13 @@ def check_determinism():
         mols = [Chem.MolFromSmiles(s) for s in df["smiles"]]
         keep = [i for i, m in enumerate(mols) if m is not None]
         if len(keep) != len(mols):
-            fails.append("%s: SMILES 파싱 실패 %d건" % (ds, len(mols) - len(keep)))
+            fails.append("%s: %d SMILES failed to parse" % (ds, len(mols) - len(keep)))
         df = df.iloc[keep].reset_index(drop=True)
         mols = [mols[i] for i in keep]
         X = RB.rep_ecfp_desc(mols)
         y = df["y"].values
         tr, te = S.temporal_masks(df)
-        print("    %s  n=%d  학습 %d / 검증 %d" % (ds, len(df), tr.sum(), te.sum()))
+        print("    %s  n=%d  train %d / validation %d" % (ds, len(df), tr.sum(), te.sum()))
         from sklearn.metrics import roc_auc_score
 
         for mname, mk in S.grid_models().items():
@@ -392,65 +403,70 @@ def check_determinism():
             p2 = mk().fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
             same = np.array_equal(p1, p2)
             mx = float(np.max(np.abs(p1 - p2))) if len(p1) else 0.0
-            # 실제로 보고되는 값도 같은지 본다. 예측확률이 마지막 비트에서
-            # 달라도 ECE 는 구간 경계에서 증폭될 수 있으므로 따로 확인한다.
+            # Also whether the values that get reported agree. A last-bit difference in the
+            # predictions can be amplified at a bin edge for ECE, so that is checked separately.
             yt = y[te]
             m1 = (roc_auc_score(yt, p1), S.ece(yt, p1), S.calib_slope(yt, p1))
             m2 = (roc_auc_score(yt, p2), S.ece(yt, p2), S.calib_slope(yt, p2))
             msame = all(a == b for a, b in zip(m1, m2))
             print(
-                "        %-14s 예측 최대차 %.3e  %s | AUROC/ECE/기울기 %s"
+                "        %-14s prediction max diff %.3e  %s | AUROC/ECE/slope %s"
                 % (
                     mname,
                     mx,
-                    "동일" if same else "*** 다르다 ***",
-                    "동일" if msame else "*** 다르다 ***",
+                    "same" if same else "*** differs ***",
+                    "same" if msame else "*** differs ***",
                 )
             )
             if not same:
-                fails.append("%s / %s 예측이 실행마다 다르다 (최대차 %.3e)" % (ds, mname, mx))
+                fails.append(
+                    "%s / %s predictions differ from run to run (max diff %.3e)" % (ds, mname, mx)
+                )
             if not msame:
                 fails.append(
-                    "%s / %s 의 보고 지표가 실행마다 다르다 "
+                    "%s / %s reported metrics differ from run to run "
                     "(AUROC %.12f/%.12f, ECE %.12f/%.12f, "
-                    "기울기 %.12f/%.12f)" % (ds, mname, m1[0], m2[0], m1[1], m2[1], m1[2], m2[2])
+                    "slope %.12f/%.12f)" % (ds, mname, m1[0], m2[0], m1[1], m2[1], m1[2], m2[2])
                 )
         print()
 
 
 def check_recalibration():
-    """재보정 사다리(§10)가 실행마다 같은 값을 내는지.
+    """Whether the recalibration ladder (§10) gives the same values from run to run.
 
-    왜 따로 보는가 — 2026-10-20 에 §10.5 를 §10 과 대조하면서, 입력이 비트
-    단위로 같은데도 Platt 의 ECE 만 3.6e-05 어긋나는 것을 발견했다.
-    A·E·Isotonic 은 1e-17 로 일치했다. 즉 흔들리는 것은 모델도 분할도
-    아니고 `LogisticRegression(penalty=None, solver="lbfgs")` 가 닿는 해다.
-    그런데 이 검사는 격자 모델만 보고 있어서 그 사실을 잡지 못했다.
+    Why it is looked at separately - on 2026-10-20, checking §10.5 against §10,
+    Platt's ECE alone was 3.6e-05 off while the input agreed bit for bit.
+    A, E and Isotonic agreed to 1e-17. So what moves is neither the model nor
+    the split but the solution `LogisticRegression(penalty=None,
+    solver="lbfgs")` reaches. And this check, looking only at the grid models,
+    could not catch that.
 
-    여기서는 §10 의 경로(전체학습 → 보정셋 → Platt·Isotonic·사전확률·
-    Oracle)를 두 번 돌려 보고 지표가 같은지 본다. 어긋나면 그 크기를
-    기록한다 — 1e-4 미만이면 보고 자리수(소수 4자리)에 영향이 없으므로
-    실패로 올리지 않고 결과 파일에 남긴다. 그보다 크면 실패다.
+    Here §10's path (train on everything -> calibration set -> Platt, Isotonic,
+    prior, Oracle) is run twice and the reported metrics compared. A disagreement
+    is recorded with its size - below 1e-4 it does not affect the reported
+    precision (four decimal places), so it is written to the results file rather
+    than raised as a failure. Larger than that is a failure.
 
-    이 검사가 무엇을 못 보는지 적어 둔다 — 한 프로세스 안에서 두 번
-    돌리는 것이므로 BLAS 스레드 상태가 같다. 실행(프로세스)을 건너뛰는
-    흔들림은 여기서 0 으로 나올 수 있다. 그쪽은 `extra_calibrators.py` 가
-    저장된 `recalibration_results.csv` 와 대조해서 잡는다(그 대조에서
-    3.6e-05 이 나왔다). 그러므로 결과는 이렇게 읽는다.
+    What this check cannot see, written down - it runs twice inside one process,
+    so the BLAS thread state is the same. Movement that only appears across runs
+    (across processes) can come out as 0 here. That side is caught by
+    `extra_calibrators.py` comparing against the stored
+    `recalibration_results.csv` (that comparison is where the 3.6e-05 came from).
+    So the results read as follows.
 
-        여기 0, extra_calibrators 0        어느 쪽으로도 결정적이다
-        여기 0, extra_calibrators 3.6e-05  흔들림이 실행 간에만 있다
-        여기 >0                            한 프로세스 안에서도 흔들린다
+        0 here, 0 in extra_calibrators        deterministic either way
+        0 here, 3.6e-05 in extra_calibrators  the movement is between runs only
+        >0 here                               it moves within one process too
     """
     import pandas as pd
     import recalibration as RC
 
-    print("[3] 재보정 사다리(§10) 실행 간 동일성")
+    print("[3] run-to-run equality of the recalibration ladder (§10)")
     rows = []
     for ds, fn in S.DATASETS:
-        # recalibration.py 의 run() 과 같은 적재·정렬·분할·특성화를 쓴다.
-        # 그 파일은 적재를 run() 안에서 하므로 여기서 그대로 옮겨 적는다
-        # (옮겨 적은 것이 어긋나면 아래 ECE 가 §10 과 달라져 바로 드러난다).
+        # Uses the same loading, sorting, splitting and featurization as recalibration.py's run().
+        # That file loads inside run(), so it is transcribed here
+        # (a transcription that drifts makes the ECE below differ from §10 and shows at once).
         df = pd.read_csv(PROC / fn)
         df = df.dropna(subset=["approval_year", "y", "smiles"]).copy()
         df["approval_year"] = df["approval_year"].astype(int)
@@ -487,12 +503,16 @@ def check_recalibration():
             e1, e2 = RC.ece(yte, r1[k]), RC.ece(yte, r2[k])
             de = abs(e1 - e2)
             tag = (
-                "동일"
+                "same"
                 if dp == 0.0 and de == 0.0
-                else ("보고 자리수 안에서 같다" if de < 1e-4 else "*** 보고 자리수가 달라진다 ***")
+                else (
+                    "same within the reported precision"
+                    if de < 1e-4
+                    else "*** the reported precision changes ***"
+                )
             )
             print(
-                "    %s %-3s 예측 최대차 %.3e  ECE %.6f/%.6f 차 %.3e  %s"
+                "    %s %-3s prediction max diff %.3e  ECE %.6f/%.6f diff %.3e  %s"
                 % (ds, k, dp, e1, e2, de, tag)
             )
             rows.append(
@@ -509,16 +529,17 @@ def check_recalibration():
             )
             if de >= 1e-4:
                 fails.append(
-                    "%s / %s 의 ECE 가 실행마다 보고 자리수에서 " "다르다 (차 %.3e)" % (ds, k, de)
+                    "%s / %s ECE differs from run to run at the reported "
+                    "precision (diff %.3e)" % (ds, k, de)
                 )
         print()
     pd.DataFrame(rows).to_csv(ROOT / "results" / "determinism.csv", index=False)
-    print("    저장: results/determinism.csv")
+    print("    written: results/determinism.csv")
     print()
 
 
 def ladder_once(ds, fn):
-    """§10 의 사다리를 한 번 계산해 여섯 팔의 예측을 돌려준다."""
+    """Computes §10's ladder once and returns the six arms' predictions."""
     import pandas as pd
     import recalibration as RC
 
@@ -552,27 +573,29 @@ def ladder_once(ds, fn):
 
 
 def check_cross_process():
-    """프로세스를 달리해 두 번 계산한 결과가 같은가 (스레드 고정 없이).
+    """Whether two runs in different processes agree (without thread pinning).
 
-    왜 이것이 따로 필요한가 — [2]·[3] 은 한 프로세스 안에서 두 번 돌리고,
-    이 파일은 맨 위에서 스레드를 1 로 고정한다. 그래서 두 검사는 실제
-    분석 스크립트가 돌아간 조건(n_jobs=-1, 스레드 고정 없음)에서의
-    재현성을 재지 못한다.
+    Why this is needed separately - [2] and [3] run twice inside one process, and
+    this file pins the threads to 1 at the top. So neither check measures
+    reproducibility under the condition the analysis scripts ran in (n_jobs=-1,
+    no thread pinning).
 
-    실제로 2026-10-20 에 §10.5 를 §10 과 대조했을 때 DICTrank Platt 의
-    ECE 가 3.6e-05 어긋났다. 적재·분할·특성화·모델 정의가 모두 같고
-    ([1]·[1b]·[1c] 가 확인한다) 한 프로세스 안에서는 비트 단위로 같으므로
-    ([2]·[3]), 남는 설명은 실행(프로세스) 간 다중스레드 누적 순서다.
-    이 검사가 그것을 직접 재서 그 설명이 맞는지 확인한다.
+    On 2026-10-20, checking §10.5 against §10, DICTrank Platt's ECE was in fact
+    3.6e-05 off. Loading, splitting, featurization and the model definitions all
+    agree ([1], [1b], [1c] check that) and within one process the result is
+    bit-identical ([2], [3]), so the remaining explanation is the multi-thread
+    accumulation order between runs (between processes). This check measures that
+    directly to see whether the explanation holds.
 
-    같으면 → 흔들림의 원인은 다른 데 있다 (설명을 다시 찾아야 한다).
-    다르면 → 보고 자리수에 영향이 있는지 그 크기로 판단한다.
+    Agreement -> the movement comes from somewhere else (the explanation has to
+    be looked for again).
+    Disagreement -> its size says whether the reported precision is affected.
     """
     import subprocess
     import tempfile
     import pandas as pd
 
-    print("[5] 프로세스를 달리해 두 번 (스레드 고정 없음)")
+    print("[5] twice in different processes (no thread pinning)")
     env = dict(os.environ)
     for v in (
         "OMP_NUM_THREADS",
@@ -603,7 +626,7 @@ def check_cross_process():
                 text=True,
             )
             if r.returncode != 0:
-                fails.append("%s 자식 프로세스 실패: %s" % (ds, r.stderr[-300:]))
+                fails.append("%s child process failed: %s" % (ds, r.stderr[-300:]))
                 outs = []
                 break
             outs.append(np.load(tmp.name, allow_pickle=False))
@@ -617,11 +640,15 @@ def check_cross_process():
             e1, e2 = float(S.ece(yte, a[k])), float(S.ece(yte, b[k]))
             de = abs(e1 - e2)
             tag = (
-                "동일"
+                "same"
                 if dp == 0.0 and de == 0.0
-                else ("보고 자리수 안에서 같다" if de < 1e-4 else "*** 보고 자리수가 달라진다 ***")
+                else (
+                    "same within the reported precision"
+                    if de < 1e-4
+                    else "*** the reported precision changes ***"
+                )
             )
-            print("    %s %-3s 예측 최대차 %.3e  ECE 차 %.3e  %s" % (ds, k, dp, de, tag))
+            print("    %s %-3s prediction max diff %.3e  ECE diff %.3e  %s" % (ds, k, dp, de, tag))
             rows.append(
                 dict(
                     dataset=ds,
@@ -636,20 +663,20 @@ def check_cross_process():
             )
             if de >= 1e-4:
                 fails.append(
-                    "%s / %s 의 ECE 가 프로세스 간에 보고 자리수에서 "
-                    "다르다 (차 %.3e)" % (ds, k, de)
+                    "%s / %s ECE differs between processes at the reported "
+                    "precision (diff %.3e)" % (ds, k, de)
                 )
         print()
     if rows:
         p = ROOT / "results" / "determinism_cross_process.csv"
         pd.DataFrame(rows).to_csv(p, index=False)
-        print("    저장: results/determinism_cross_process.csv")
+        print("    written: results/determinism_cross_process.csv")
     print()
 
 
 def main():
     if "--emit-ladder" in sys.argv:
-        # 자식 프로세스 모드 — 사다리 한 번 계산해 npz 로 떨어뜨린다.
+        # Child-process mode - computes the ladder once and drops it to an npz.
         path = sys.argv[sys.argv.index("--emit-ladder") + 1]
         want = sys.argv[sys.argv.index("--dataset") + 1]
         for ds, fn in S.DATASETS:
@@ -657,8 +684,8 @@ def main():
                 yte, d = ladder_once(ds, fn)
                 np.savez(path, y=yte, **d)
                 return
-        raise SystemExit("데이터셋을 찾지 못했다: %s" % want)
-    print("격자 모델 결정성 검사")
+        raise SystemExit("dataset not found: %s" % want)
+    print("determinism check for the grid models")
     print("=" * 62)
     print("python %s  numpy %s" % (sys.version.split()[0], np.__version__))
     print()
@@ -669,7 +696,7 @@ def main():
     check_determinism()
     check_recalibration()
     check_cross_process()
-    print("실패 %d건" % len(fails))
+    print("%d failures" % len(fails))
     for f in fails:
         print("  X", f)
     sys.exit(1 if fails else 0)

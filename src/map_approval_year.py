@@ -1,19 +1,20 @@
 """
-Drugs@FDA -> DILIrank 승인연도 매핑
+Drugs@FDA -> DILIrank approval years.
 
-Products.txt (성분명) + Submissions.txt (승인일)을 ApplNo로 연결하여
-각 성분의 '최초 승인연도'를 구하고, DILIrank 화합물명과 매칭한다.
+Products.txt (ingredient names) and Submissions.txt (approval dates) are
+joined on ApplNo to give each ingredient its earliest approval year, which is
+then matched against the DILIrank compound names.
 
-매칭은 4단계로 시도:
-  1) 정규화 완전일치
-  2) 염/에스터 접미어 제거 후 일치
-  3) 첫 단어(기본 성분명) 일치
-  4) 부분 문자열 포함
+Matching is tried in four stages:
+  1) exact match after normalisation
+  2) match after stripping a salt or ester suffix
+  3) match on the first word (the base ingredient name)
+  4) substring containment
 
-사용법:
+Usage:
     python src/map_approval_year.py
 
-출력:
+Output:
     data/processed/dilirank2_with_year.csv
     data/processed/year_unmatched.csv
 """
@@ -27,12 +28,12 @@ ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw" / "drugsfda"
 PROC = ROOT / "data" / "processed"
 
-IN_CSV = PROC / "dilirank2_clean.csv"  # baseline.py 산출물
-FALLBACK = PROC / "dilirank2_with_smiles.csv"  # clean이 없으면 이것
+IN_CSV = PROC / "dilirank2_clean.csv"  # the output of baseline.py
+FALLBACK = PROC / "dilirank2_with_smiles.csv"  # this one if clean is missing
 OUT_CSV = PROC / "dilirank2_with_year.csv"
 UNMATCHED = PROC / "year_unmatched.csv"
 
-# 염·에스터·수화물 등 접미어
+# salt, ester, hydrate and other suffixes
 SALT_WORDS = {
     "hydrochloride",
     "hcl",
@@ -129,7 +130,7 @@ SALT_WORDS = {
 
 
 def norm(s) -> str:
-    """소문자화 + 특수문자 제거 + 공백 정리."""
+    """Lower-case, strip punctuation, tidy the whitespace."""
     if not isinstance(s, str):
         return ""
     s = s.lower().strip()
@@ -138,7 +139,7 @@ def norm(s) -> str:
 
 
 def strip_salt(s: str) -> str:
-    """뒤쪽 염/수식어 토큰 제거."""
+    """Strip trailing salt and modifier tokens."""
     toks = norm(s).split()
     while len(toks) > 1 and toks[-1] in SALT_WORDS:
         toks.pop()
@@ -150,7 +151,7 @@ def first_word(s: str) -> str:
     return t[0] if t else ""
 
 
-# ------------------------------------------------------------------ FDA 적재
+# ------------------------------------------------------------------ load FDA
 def load_fda() -> pd.DataFrame:
     prod = pd.read_csv(
         RAW / "Products.txt", sep="\t", dtype=str, encoding="latin-1", on_bad_lines="skip"
@@ -159,15 +160,15 @@ def load_fda() -> pd.DataFrame:
         RAW / "Submissions.txt", sep="\t", dtype=str, encoding="latin-1", on_bad_lines="skip"
     )
 
-    print(f"Products.txt   : {len(prod):,}행")
-    print(f"Submissions.txt: {len(subm):,}행")
+    print(f"Products.txt   : {len(prod):,} rows")
+    print(f"Submissions.txt: {len(subm):,} rows")
 
-    # 승인(AP) 상태 + 날짜 있는 것만
+    # approved (AP) with a date only
     subm = subm[subm["SubmissionStatus"] == "AP"].copy()
     subm["date"] = pd.to_datetime(subm["SubmissionStatusDate"], errors="coerce")
     subm = subm.dropna(subset=["date"])
 
-    # 신청번호별 최초 승인일
+    # earliest approval per application
     first_ap = (
         subm.groupby("ApplNo")["date"].min().reset_index().rename(columns={"date": "first_ap"})
     )
@@ -175,26 +176,26 @@ def load_fda() -> pd.DataFrame:
     prod = prod.merge(first_ap, on="ApplNo", how="inner")
     prod = prod.dropna(subset=["ActiveIngredient"])
 
-    # 복합제(;로 구분)는 각 성분으로 분리
+    # combination products (separated by ;) are split into ingredients
     prod["ActiveIngredient"] = prod["ActiveIngredient"].str.split(";")
     prod = prod.explode("ActiveIngredient")
     prod["ing"] = prod["ActiveIngredient"].str.strip()
     prod = prod[prod["ing"].str.len() > 0]
 
-    # 성분별 최초 승인일
+    # earliest approval per ingredient
     ing = prod.groupby("ing")["first_ap"].min().reset_index()
     ing["year"] = ing["first_ap"].dt.year
     ing["k_full"] = ing["ing"].apply(norm)
     ing["k_salt"] = ing["ing"].apply(strip_salt)
     ing["k_first"] = ing["ing"].apply(first_word)
 
-    print(f"고유 성분: {len(ing):,}개")
-    print(f"승인연도 범위: {int(ing.year.min())} ~ {int(ing.year.max())}\n")
+    print(f"distinct ingredients: {len(ing):,}")
+    print(f"approval years from {int(ing.year.min())} to {int(ing.year.max())}\n")
     return ing
 
 
 def build_maps(ing: pd.DataFrame):
-    """각 매칭 단계용 딕셔너리 (동일 키는 가장 이른 연도)."""
+    """One dictionary per matching stage (the earliest year wins a repeated key)."""
 
     def mk(col):
         return ing.sort_values("year").drop_duplicates(col).set_index(col)["year"].to_dict()
@@ -205,7 +206,7 @@ def build_maps(ing: pd.DataFrame):
 def main() -> None:
     src = IN_CSV if IN_CSV.exists() else FALLBACK
     df = pd.read_csv(src)
-    print(f"입력: {src.name} ({len(df)}행)\n")
+    print(f"input: {src.name} ({len(df)} rows)\n")
 
     ing = load_fda()
     m_full, m_salt, m_first = build_maps(ing)
@@ -228,7 +229,7 @@ def main() -> None:
             years.append(m_first[n3])
             methods.append("first_word")
         else:
-            # 부분 포함 (짧은 이름은 오매칭 위험 -> 5자 이상만)
+            # substring containment (short names mismatch easily -> 5 characters or more)
             hit = None
             if len(n2) >= 5:
                 for k in all_keys:
@@ -247,31 +248,29 @@ def main() -> None:
 
     df.to_csv(OUT_CSV, index=False)
 
-    # ------------------------------------------------------------ 결과
+    # ------------------------------------------------------------ results
     ok = df["approval_year"].notna().sum()
     print("=" * 58)
-    print(f"승인연도 매칭: {ok}/{len(df)}  ({ok/len(df):.1%})")
-    print("\n매칭 방법별 건수:")
+    print(f"approval year matched: {ok}/{len(df)}  ({ok/len(df):.1%})")
+    print("\nby matching stage:")
     print(df["year_match"].value_counts().to_string())
 
     yr = df["approval_year"].dropna().astype(int)
     if len(yr):
-        print(f"\n승인연도 분포: {yr.min()} ~ {yr.max()}")
-        print(f"  ~2009년 승인: {(yr <= 2009).sum()}개")
-        print(f"  2010년 이후 : {(yr >= 2010).sum()}개")
+        print(f"\napproval years from {yr.min()} to {yr.max()}")
+        print(f"  approved up to 2009: {(yr <= 2009).sum()}")
+        print(f"  2010 onwards       : {(yr >= 2010).sum()}")
 
         if "y" in df.columns:
             d = df.dropna(subset=["approval_year", "y"]).copy()
             d["era"] = (d.approval_year >= 2010).map({True: "2010+", False: "~2009"})
-            print("\n시대별 클래스 분포:")
-            print(
-                pd.crosstab(d["era"], d["y"].astype(int), rownames=["승인시기"], colnames=["DILI"])
-            )
+            print("\nclass distribution by era:")
+            print(pd.crosstab(d["era"], d["y"].astype(int), rownames=["era"], colnames=["DILI"]))
 
-        # Comment(New/Unchanged)와 실제 승인연도 비교
+        # compare the Comment column (New/Unchanged) with the actual approval year
         if "Comment" in df.columns:
             d = df.dropna(subset=["approval_year"])
-            print("\n[검증] Comment vs 실제 승인연도 (2010년 기준)")
+            print("\n[check] Comment against the actual approval year (2010 boundary)")
             print(
                 pd.crosstab(
                     d["Comment"], (d.approval_year >= 2010).map({True: "2010+", False: "~2009"})
@@ -282,12 +281,12 @@ def main() -> None:
     if len(miss):
         cols = [c for c in ["LTKBID", "CompoundName", "label", "Comment"] if c in df.columns]
         miss[cols].to_csv(UNMATCHED, index=False)
-        print(f"\n미매칭 {len(miss)}건 -> {UNMATCHED.name}")
-        print("예시:")
+        print(f"\n{len(miss)} unmatched -> {UNMATCHED.name}")
+        print("examples:")
         for n in miss["CompoundName"].head(15):
             print("   -", n)
 
-    print(f"\n저장: {OUT_CSV}")
+    print(f"\nsaved: {OUT_CSV}")
 
 
 if __name__ == "__main__":

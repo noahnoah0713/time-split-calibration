@@ -1,15 +1,15 @@
-구조 필터: 표준화 후 탄소가 없는 화합물 제외
+structure filter: dropping compounds with no carbon after standardisation
 ======================================================================
-DILIrank: 백업이 이미 있음 (dilirank2_with_year_prefilter.csv) - 덮어쓰지 않음
+DILIrank: a backup already exists (dilirank2_with_year_prefilter.csv) - not overwritten
 
-DILIrank   860 -> 860   (제거 0건)
+DILIrank   860 -> 860   (0 removed)
 
-DICTrank: 백업이 이미 있음 (dictrank_processed_prefilter.csv) - 덮어쓰지 않음
+DICTrank: a backup already exists (dictrank_processed_prefilter.csv) - not overwritten
 
-DICTrank   919 -> 919   (제거 0건)
+DICTrank   919 -> 919   (0 removed)
 
 ======================================================================
-총 0건 제거
+0 removed in total
 
-되돌리려면 *_prefilter.csv 를 원래 이름으로 복사하면 된다.
-이 필터를 적용한 뒤에는 모든 하류 분석을 다시 돌려야 한다.
+To undo this, copy *_prefilter.csv back over the original names.
+Every downstream analysis has to be re-run once this filter is applied.

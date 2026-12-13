@@ -1,51 +1,54 @@
-"""처방이 실패했다는 주장에 검정력을 붙인다 — 최소 검출 가능 개선폭.
+"""Attach power to the claim that a prescription failed - the minimum detectable improvement.
 
-왜 필요한가 (음성 결과의 급소)
------------------------------
-이 논문의 결론 중 상당 부분이 음성 결과다.
+Why this is needed (the weak point of a negative result)
+--------------------------------------------------------
+Much of what this paper concludes is negative.
 
-  §20  최신성 가중은 듣지 않는다
-  §21  적용범위 필터는 듣지 않는다
-  §23  학습 시 클래스 가중은 사후 보정보다 낫지 않다
-  §10  학습군 내부 재보정은 일부만 되돌린다
+  §20  recency weighting does not work
+  §21  the applicability filter does not work
+  §23  class weighting during training is no better than correcting afterwards
+  §10  recalibration inside the training set recovers only part of the loss
 
-음성 결과를 주장하려면 "효과가 있었다면 볼 수 있었는가" 에 답해야 한다.
-검증군이 156개·267개뿐이므로, 작은 개선은 애초에 검출할 수 없다. 지금
-저장소에는 그 한계를 적은 수치가 하나도 없다. 그대로 투고하면 심사자가
-한 줄로 정리한다 — "효과가 없는 것과 검출하지 못한 것을 구분하지 않았다."
+Claiming a negative result means answering whether an effect would have been
+visible had there been one. With held-out sets of 156 and 267, a small
+improvement cannot be detected at all, and the repository holds not one
+number recording that limit. Submitted as it stands, a referee sums it up in
+one line: you did not distinguish no effect from no detection.
 
-이 스크립트가 하는 것
---------------------
-각 처방을 무보정과 같은 검증군에서 짝지어 부트스트랩한다. 예측은
-고정하고 검증군만 재표집하므로 두 팔의 상관이 보존된다(짝지은 설계는
-독립 비교보다 분산이 작다 — 그래서 검출력이 높다).
+What this script does
+---------------------
+Each prescription is bootstrapped paired with no recalibration on the same
+held-out set. The predictions are fixed and only the held-out set is
+resampled, so the correlation between the two arms is preserved (a paired
+design has lower variance than an independent comparison, hence more power).
 
-  관측 ΔECE          처방 ECE − 무보정 ECE. 음수면 개선이다.
-  ΔECE 의 95% 구간    짝지은 부트스트랩 백분위.
-  SE(ΔECE)           부트스트랩 표준편차.
-  최소 검출 개선폭    MDE80 = 2.80 x SE  (양측 alpha 0.05, 검정력 0.80).
-                     이 크기 이상으로 개선했다면 유의하게 잡혔을 것이다.
-  메워야 할 간격      무보정 ECE − 무작위 분할 대조 ECE (§8 R1).
-                     처방이 '쓸 만하다' 는 말은 이 간격을 상당히 메운다는 뜻이다.
-  MDE / 간격          이 연구가 검출할 수 있었던 최소 개선이 간격의 몇 %인가.
+  observed dECE        prescription ECE minus uncorrected ECE. Negative is an improvement.
+  95% interval on dECE the paired bootstrap percentile.
+  SE(dECE)             the bootstrap standard deviation.
+  minimum detectable   MDE80 = 2.80 x SE (two-sided alpha 0.05, power 0.80).
+                       An improvement at least this large would have been caught.
+  the gap to close     uncorrected ECE minus the random-split control ECE (R1 of §8).
+                       'Useful' means closing a good part of that gap.
+  MDE / gap            the smallest improvement this study could detect, as a share of the gap.
 
-판정 문구는 셋 중 하나로만 쓴다.
-  (가) 개선이 유의하다              구간이 0 보다 작은 쪽에 있다
-  (나) 개선이 없음을 보였다          구간이 0 을 포함하고 그 폭이 간격보다 작다
-  (다) 검출하지 못했다 (판정 보류)    구간이 0 을 포함하고 폭이 간격만큼 넓다
+The verdict is written as one of three.
+  (a) the improvement is significant   the interval lies below 0
+  (b) no useful improvement was shown  the interval includes 0 and is narrower than the gap
+  (c) not detected (no verdict)        the interval includes 0 and is as wide as the gap
 
-중요 — 모든 팔을 §6·§8 과 같은 원본 행 순서에서 다시 계산한다.
-§10 은 보정셋을 떼기 위해 승인연도로 정렬한 뒤 적합하므로 수치가 조금
-다르다(§10 의 주석 참조). 짝지은 비교는 같은 적합 위에서만 뜻이 있으므로
-여기서는 정렬하지 않고, 대신 §10 값과의 차이를 함께 찍는다.
+Important - every arm is recomputed in the original row order of §6 and §8.
+§10 sorts by approval year before fitting, to split off the calibration set,
+so its numbers differ slightly (see the comment in §10). A paired comparison
+only means something on one fit, so nothing is sorted here and the
+difference from the §10 values is printed alongside.
 
-사용법
+Usage
+-----
+    python src/remedy_power.py                 # 4000 bootstrap draws
+    python src/remedy_power.py --boot 500      # a quick check
+
+Output
 ------
-    python src/remedy_power.py                 # 부트스트랩 4000회
-    python src/remedy_power.py --boot 500      # 짧게 점검
-
-출력
-----
     results/remedy_power.csv
     results/remedy_power_ad.csv
     results/remedy_power_summary.txt
@@ -74,8 +77,8 @@ RES = os.path.join(ROOT, "results")
 os.makedirs(RES, exist_ok=True)
 log = S.Log()
 
-CALIB_FRAC = 0.25  # §10 과 같은 보정셋 비율
-Z80 = 1.959963985 + 0.841621234  # 양측 0.05 + 검정력 0.80 = 2.8016
+CALIB_FRAC = 0.25  # the calibration fraction of §10
+Z80 = 1.959963985 + 0.841621234  # two-sided 0.05 + power 0.80 = 2.8016
 TOL = 5e-4
 
 
@@ -110,7 +113,7 @@ def spw(y_tr, pi_target):
 
 
 def paired_boot(y, p0, p1, n_boot, seed):
-    """같은 검증군을 재표집해 ΔECE 분포를 만든다. 예측은 고정한다."""
+    """Resample the same held-out set to build the dECE distribution. The predictions are fixed."""
     r = np.random.default_rng(seed)
     y = np.asarray(y)
     p0 = np.asarray(p0)
@@ -132,7 +135,7 @@ def paired_boot(y, p0, p1, n_boot, seed):
 
 
 def tanimoto_max(fp_te, fp_tr):
-    """검증 분자별 학습군 최근접 Tanimoto 유사도 (ECFP4 2048비트 블록)."""
+    """Nearest-neighbour Tanimoto to the training set per held-out molecule (ECFP4 2048-bit blocks)."""
     A = (fp_te > 0).astype(np.float32)
     B = (fp_tr > 0).astype(np.float32)
     inter = A @ B.T
@@ -144,25 +147,25 @@ def tanimoto_max(fp_te, fp_tr):
     return t.max(1)
 
 
-# 처방이 '쓸 만하다' 의 사전 기준 — 메워야 할 간격의 이 비율 이상을 줄여야 한다.
-# 구간 폭을 간격과 비교하는 방식은 틀렸다(2026-10-19 수정). 폭이 좁아도 구간이
-# 허용하는 최대 개선이 크면 '개선이 없다' 고 말할 수 없다. 그래서 구간의
-# 가장 유리한 끝(lo)을 기준과 비교한다.
+# the prior criterion for 'useful': at least this share of the gap has to be closed.
+# Comparing the interval width with the gap is wrong (fixed 2026-10-19). Even a
+# narrow interval cannot support 'no improvement' when the largest improvement it
+# allows is large. So the most favourable end of the interval (lo) is compared with the criterion.
 USEFUL = 0.25
 
 
 def verdict(lo, hi, gap):
     if hi < 0:
-        return "(가) 개선이 유의하다"
+        return "(a) the improvement is significant"
     if lo > 0:
-        return "(가') 오히려 유의하게 나빠진다"
+        return "(a') significantly worse instead"
     if gap != gap or gap <= 0:
-        return "(다) 검출하지 못했다 — 판정 보류"
-    # 구간이 허용하는 최대 개선(= -lo)이 쓸 만한 크기에 못 미치면,
-    # '쓸 만한 개선은 없다' 를 실제로 보인 것이다.
+        return "(c) not detected; no verdict"
+    # When the largest improvement the interval allows (= -lo) falls short of a
+    # useful size, 'no useful improvement' has actually been shown.
     if -lo < USEFUL * gap:
-        return "(나) 쓸 만한 개선이 없음을 보였다"
-    return "(다) 검출하지 못했다 — 판정 보류"
+        return "(b) no useful improvement was shown"
+    return "(c) not detected; no verdict"
 
 
 def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
@@ -174,13 +177,13 @@ def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
     tr, te = np.where(tr_m)[0], np.where(te_m)[0]
     rate_tr, rate_te = float(y[tr].mean()), float(y[te].mean())
 
-    # 기준 팔 — §6·§8 과 완전히 같은 적합 (정렬하지 않는다)
+    # the reference arm - fitted exactly as in §6 and §8 (nothing is sorted)
     p_A = S.make_model().fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
     ece_A = S.ece(y[te], p_A)
 
     log("=" * 126)
     log(
-        "%s   학습 %d / 검증 %d   무보정 ECE %.4f   부트스트랩 %d회"
+        "%s   train %d / held out %d   uncorrected ECE %.4f   %d bootstrap draws"
         % (name, len(tr), len(te), ece_A, n_boot)
     )
     r0 = ref_pc[(ref_pc.dataset.str.startswith(name)) & (ref_pc.setting.str.startswith("T"))]
@@ -188,20 +191,20 @@ def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
     if len(r0):
         d0 = abs(float(r0.ECE.iloc[0]) - ece_A)
         log(
-            "  §8 시간분할 ECE 와의 차 %.2e → %s"
-            % (d0, "일치" if d0 < TOL else "**불일치 — 중단**")
+            "  difference from the §8 time-split ECE %.2e -> %s"
+            % (d0, "same" if d0 < TOL else "**differs - stopping**")
         )
-        assert d0 < TOL, "§8 재현 실패"
+        assert d0 < TOL, "failed to reproduce §8"
     r1 = ref_pc[(ref_pc.dataset.str.startswith(name)) & (ref_pc.setting.str.startswith("R1"))]
     if len(r1):
         gap = ece_A - float(r1.ECE.iloc[0])
         log(
-            "  메워야 할 간격 = 무보정 %.4f − 무작위 대조 %.4f = %.4f"
+            "  the gap to close = uncorrected %.4f - random control %.4f = %.4f"
             % (ece_A, float(r1.ECE.iloc[0]), gap)
         )
     log("=" * 126)
 
-    # 보정셋 — 학습군의 최근 25% (연도 순위로 정하고 행은 재배열하지 않는다)
+    # the calibration set - the most recent 25% of the training set (chosen by year rank, rows not reordered)
     rank = np.argsort(np.argsort(yr[tr], kind="stable"))
     n_cal = int(len(tr) * CALIB_FRAC)
     cal = tr[rank >= len(tr) - n_cal]
@@ -211,14 +214,18 @@ def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
     p_te_fit = m_fit.predict_proba(X[te])[:, 1]
 
     arms = [
-        ("A'. 무보정 (보정셋 제외 학습)", p_te_fit, "참고"),
-        ("B. Platt (학습군 내부)", platt(p_cal, y[cal], p_te_fit), "배포 가능"),
-        ("C. Isotonic (학습군 내부)", isotonic(p_cal, y[cal], p_te_fit), "배포 가능"),
-        ("D. 사전확률 보정", prior_shift(p_A, rate_tr, rate_te), "검증군 양성률 가정"),
+        ("A'. none (calibration set held out of the fit)", p_te_fit, "reference"),
+        ("B. Platt (inside the training set)", platt(p_cal, y[cal], p_te_fit), "deployable"),
+        ("C. isotonic (inside the training set)", isotonic(p_cal, y[cal], p_te_fit), "deployable"),
+        (
+            "D. prior-shift correction",
+            prior_shift(p_A, rate_tr, rate_te),
+            "assumed held-out positive rate",
+        ),
     ]
 
-    # 최신성 가중 — τ* 는 §20 의 내부 선택 결과를 그대로 쓴다
-    tau_star, tau_lab = None, "없음"
+    # recency weighting - tau* is taken from the internal selection of §20
+    tau_star, tau_lab = None, "none"
     if ref_rw is not None:
         g = ref_rw[(ref_rw.dataset == name) & (ref_rw.kind == "inner")]
         if len(g):
@@ -228,26 +235,28 @@ def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
     if tau_star is not None:
         w = 0.5 ** ((S.CUTOFF - yr[tr]) / tau_star)
         p_R = S.make_model().fit(X[tr], y[tr], sample_weight=w).predict_proba(X[te])[:, 1]
-        arms.append(("R. 최신성 가중 τ*=%g (내부 선택)" % tau_star, p_R, "배포 가능"))
+        arms.append(
+            ("R. recency weighting tau*=%g (internally chosen)" % tau_star, p_R, "deployable")
+        )
     else:
         log(
-            "  §20 내부 선택이 '가중 없음' 을 골랐다 (%s) — 최신성 팔은 "
-            "무보정과 같으므로 넣지 않는다." % tau_lab
+            "  the internal selection of §20 chose 'no weighting' (%s) - the recency arm "
+            "equals no recalibration and is not included." % tau_lab
         )
 
-    # 클래스 가중 oracle — §23 W1
-    # §23 은 scale_pos_weight 가 아니라 양성에만 주는 sample_weight 로
-    # 같은 가중을 건다(class_weighting.fit_w). 두 경로는 목적함수상 같지만
-    # XGBoost 내부 적용 지점이 달라 마지막 자리가 어긋난다(실측 0.005 수준).
-    # 짝지은 비교는 같은 적합 위에서만 뜻이 있으므로 §23 의 경로를 그대로 쓴다.
+    # class weighting oracle - W1 of §23
+    # §23 applies the same weight through a sample_weight on the positives rather
+    # than scale_pos_weight (class_weighting.fit_w). The two are equivalent in the
+    # objective, but XGBoost applies them at different points and the last digits
+    # differ (about 0.005 in practice). A paired comparison means something only on one fit, so the §23 path is used as it is.
     w1 = spw(y[tr], rate_te)
     _sw = np.where(y[tr] == 1, float(w1), 1.0)
     p_W = S.make_model().fit(X[tr], y[tr], sample_weight=_sw).predict_proba(X[te])[:, 1]
-    arms.append(("W1. 클래스 가중 oracle (spw=%.4f)" % w1, p_W, "검증군 양성률 가정"))
+    arms.append(("W1. class weight oracle (spw=%.4f)" % w1, p_W, "assumed held-out positive rate"))
 
     log(
         "%-36s %9s %9s %-20s %8s %9s %9s"
-        % ("처방", "ECE", "ΔECE", "Δ 95% 구간", "SE", "MDE80", "MDE/간격")
+        % ("prescription", "ECE", "ΔECE", "d 95% interval", "SE", "MDE80", "MDE/gap")
     )
     log("-" * 126)
     rows = []
@@ -292,17 +301,17 @@ def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
         log("  %-36s %s" % (r["remedy"], r["verdict"]))
     log("")
 
-    # §10 과의 차이를 자진 신고한다
+    # the difference from §10 is declared openly
     if ref_rec is not None:
         g = ref_rec[ref_rec.dataset.str.startswith(name)]
-        log("  §10(승인연도 정렬 후 적합) 과의 ECE 차 — 짝지은 비교를 위해")
-        log("  여기서는 정렬하지 않았다:")
-        for pref, lab in (("B.", "Platt"), ("C.", "Isotonic"), ("D.", "사전확률 보정")):
+        log("  ECE difference from §10 (fitted after sorting by approval year) - nothing")
+        log("  was sorted here, for the paired comparison:")
+        for pref, lab in (("B.", "Platt"), ("C.", "Isotonic"), ("D.", "prior-shift")):
             q = g[g.method.str.startswith(pref)]
             w2 = [r for r in rows if r["remedy"].startswith(pref)]
             if len(q) and w2:
                 log(
-                    "    %-14s §10 %.4f / 여기 %.4f (차 %+.4f)"
+                    "    %-14s §10 %.4f / here %.4f (difference %+.4f)"
                     % (
                         lab,
                         float(q.ECE.iloc[0]),
@@ -315,27 +324,30 @@ def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
         w2 = [r for r in rows if r["remedy"].startswith("W1")]
         if len(q) and w2:
             d = w2[0]["ece_remedy"] - float(q.ece.iloc[0])
-            log("  §23 W1 과의 차 %+.4f → %s" % (d, "일치" if abs(d) < TOL else "**확인 필요**"))
+            log(
+                "  difference from W1 of §23 %+.4f -> %s"
+                % (d, "same" if abs(d) < TOL else "**needs checking**")
+            )
     if ref_rw is not None and tau_star is not None:
         q = ref_rw[(ref_rw.dataset == name) & (ref_rw.kind == "weight") & (ref_rw.tau == tau_star)]
         w2 = [r for r in rows if r["remedy"].startswith("R.")]
         if len(q) and w2:
             d = w2[0]["ece_remedy"] - float(q.ece.iloc[0])
             log(
-                "  §20 τ*=%g 와의 차 %+.4f → %s"
-                % (tau_star, d, "일치" if abs(d) < TOL else "**확인 필요**")
+                "  difference from tau*=%g of §20 %+.4f -> %s"
+                % (tau_star, d, "same" if abs(d) < TOL else "**needs checking**")
             )
     log("")
 
-    # ---- 적용범위 필터는 n 이 달라지므로 따로 ----
+    # ---- the applicability filter changes n, so it is handled separately ----
     fp = X[:, :2048]
     sim = tanimoto_max(fp[te], fp[tr])
     ad_rows = []
-    log("  적용범위 필터 — 유사도 낮은 순으로 버린다. 같은 수를 무작위로")
-    log("  버리는 대조와 짝지어 부트스트랩한다 (§21 과 같은 설계).")
+    log("  the applicability filter - discarding the least similar first, bootstrapped")
+    log("  paired with a control that discards the same number at random (the design of §21).")
     log(
         "%-10s %8s %10s %10s %+10s %-20s %8s"
-        % ("버림 비율", "남는 n", "필터 ECE", "무작위 ECE", "Δ", "Δ 95% 구간", "MDE80")
+        % ("discarded", "n left", "filter ECE", "random ECE", "Δ", "d 95% interval", "MDE80")
     )
     log("-" * 126)
     for f in (0.1, 0.2, 0.3, 0.4, 0.5):
@@ -352,7 +364,7 @@ def run(name, fn, n_boot, ref_pc, ref_rec, ref_rw, ref_cw):
                 ]
             )
         )
-        # 짝지은 부트스트랩: 재표집 안에서 두 설계를 다시 만든다
+        # paired bootstrap: both designs are rebuilt inside each resample
         rb = np.random.default_rng(S.SEED + 12)
         d = []
         for _ in range(n_boot):
@@ -397,10 +409,18 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--boot", type=int, default=4000)
     a = ap.parse_args()
-    log("처방이 실패했다는 주장에 검정력을 붙인다 — 최소 검출 가능 개선폭")
-    log("짝지은 부트스트랩 %d회 (예측 고정, 검증군만 재표집), 시드 %d" % (a.boot, S.SEED))
-    log("MDE80 = %.4f x SE  (양측 alpha 0.05, 검정력 0.80)" % Z80)
-    log("'쓸 만한 개선' 기준: 메워야 할 간격의 %.0f%% 이상" % (USEFUL * 100))
+    log(
+        "Attaching power to the claim that a prescription failed - the minimum detectable improvement"
+    )
+    log(
+        "%d paired bootstrap draws (predictions fixed, only the held-out set resampled), seed %d"
+        % (a.boot, S.SEED)
+    )
+    log("MDE80 = %.4f x SE  (two-sided alpha 0.05, power 0.80)" % Z80)
+    log(
+        "the criterion for a 'useful improvement': at least %.0f%% of the gap to close"
+        % (USEFUL * 100)
+    )
     log("")
 
     def rd(n):
@@ -411,7 +431,7 @@ def main():
     rec = rd("recalibration_results.csv")
     rw = rd("recency_weighting.csv")
     cw = rd("class_weighting.csv")
-    assert pc is not None, "prevalence_control.csv 가 없다 — 먼저 §8 을 돌릴 것"
+    assert pc is not None, "prevalence_control.csv is missing - run §8 first"
 
     rows, ad = [], []
     for name, fn in S.DATASETS:
@@ -425,35 +445,35 @@ def main():
     A.to_csv(os.path.join(RES, "remedy_power_ad.csv"), index=False, encoding="utf-8")
 
     log("=" * 126)
-    log("판정")
+    log("verdict")
     log("=" * 126)
-    log("[읽는 법] '효과가 없다' 와 '검출하지 못했다' 를 구분하는 표다.")
+    log("[how to read] This table separates 'no effect' from 'not detected'.")
     log(
-        "          (나) = 구간이 허용하는 최대 개선조차 간격의 %.0f%% 에 못 미친다."
+        "          (b) = even the largest improvement the interval allows falls short of %.0f%% of the gap."
         % (USEFUL * 100)
     )
-    log("          (다) = 구간이 쓸 만한 개선을 아직 배제하지 못한다. 본문에서")
-    log("          '개선이 없다' 로 쓰면 안 되고 '구간이 최대 X 까지 허용한다' 로 쓴다.")
+    log("          (c) = the interval cannot yet rule out a useful improvement. The text")
+    log("          must not say 'no improvement' but 'the interval allows up to X'.")
     log("")
     for v, g in R.groupby("verdict"):
-        log("  %s — %d개" % (v, len(g)))
+        log("  %s - %d" % (v, len(g)))
         for _, r in g.iterrows():
             log("      %-10s %s" % (r.dataset, r.remedy))
     log("")
-    _hold = R[R.verdict.str.startswith("(다)")]
+    _hold = R[R.verdict.str.startswith("(c)")]
     if len(_hold):
-        log("  판정 보류 팔이 허용하는 최대 개선:")
+        log("  the largest improvement the undecided arms allow:")
         for _, r in _hold.iterrows():
             log(
-                "      %-10s %-36s 최대 %.4f (간격의 %.0f%%)"
+                "      %-10s %-36s up to %.4f (%.0f%% of the gap)"
                 % (r.dataset, r.remedy, -r.delta_lo, 100.0 * (-r.delta_lo) / r.gap_to_control)
             )
         log("")
-    dep = R[R.deployable == "배포 가능"]
+    dep = R[R.deployable == "deployable"]
     if len(dep):
         log(
-            "  배포 가능한 처방 %d개 중 개선이 유의한 것: %d개"
-            % (len(dep), int(dep.verdict.str.startswith("(가)").sum()))
+            "  of the %d deployable prescriptions, %d improve significantly"
+            % (len(dep), int(dep.verdict.str.startswith("(a)").sum()))
         )
     log("")
     for name, _ in S.DATASETS:
@@ -461,8 +481,8 @@ def main():
         if not len(g):
             continue
         log(
-            "  %s — 간격 %.4f, 검출 가능한 최소 개선 %.4f~%.4f "
-            "(간격의 %.0f~%.0f%%)"
+            "  %s - gap %.4f, smallest detectable improvement %.4f-%.4f "
+            "(%.0f-%.0f%% of the gap)"
             % (
                 name,
                 g.gap_to_control.iloc[0],
@@ -473,7 +493,7 @@ def main():
             )
         )
     log("")
-    log("저장: %s" % os.path.join(RES, "remedy_power.csv"))
+    log("saved: %s" % os.path.join(RES, "remedy_power.csv"))
     log("      %s" % os.path.join(RES, "remedy_power_ad.csv"))
     log.save(Path(RES) / "remedy_power_summary.txt")
 

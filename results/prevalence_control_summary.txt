@@ -1,91 +1,91 @@
 ======================================================================
-DILIrank (간독성)
+DILIrank (hepatotoxicity)
 ======================================================================
-  학습군 n=640, 양성 65.5%
-  검증군 n=156, 양성 30.8%
+  train    n=640, positive 65.5%
+  held out n=156, positive 30.8%
 
-[T] 시간분할
+[T] time split
     ECE 0.4384 [95% CI 0.3741-0.5270]
-    AUROC 0.6476 | 보정기울기 0.2700
+    AUROC 0.6476 | calibration slope 0.2700
 
-[R1. 무작위 (표준)]  (200회 반복)
-    검증군 n=156, 양성 59.1%
-    ECE 0.1309 ± 0.0285  (범위 0.0605-0.2193)
-    AUROC 0.7376 | 보정기울기 0.5294
-    시간분할 대비 ECE 배율: 3.35배
-    무작위 ECE >= 시간분할 ECE : 0/200
-    p (Phipson-Smyth) = 0.0050   (단순 비율 0.0000)  *시간분할이 유의하게 나쁨*
+[R1. random (standard)]  (200 repeats)
+    held out n=156, positive 59.1%
+    ECE 0.1309 ± 0.0285  (range 0.0605-0.2193)
+    AUROC 0.7376 ± 0.0354 | calibration slope 0.5294 +- 0.1091
+    ECE ratio against the time split: 3.35
+    random ECE >= time-split ECE : 0/200
+    p (Phipson-Smyth) = 0.0050   (plain proportion 0.0000)  *the time split is significantly worse*
 
-[R2. 무작위 + 검증군 비율맞춤]  (200회 반복)
-    검증군 n=92, 양성 30.8%
-    ECE 0.2495 ± 0.0322  (범위 0.1621-0.3265)
-    AUROC 0.7382 | 보정기울기 0.5267
-    시간분할 대비 ECE 배율: 1.76배
-    무작위 ECE >= 시간분할 ECE : 0/200
-    p (Phipson-Smyth) = 0.0050   (단순 비율 0.0000)  *시간분할이 유의하게 나쁨*
+[R2. random + held-out rate matched]  (200 repeats)
+    held out n=92, positive 30.8%
+    ECE 0.2495 ± 0.0322  (range 0.1621-0.3265)
+    AUROC 0.7382 ± 0.0502 | calibration slope 0.5267 +- 0.1554
+    ECE ratio against the time split: 1.76
+    random ECE >= time-split ECE : 0/200
+    p (Phipson-Smyth) = 0.0050   (plain proportion 0.0000)  *the time split is significantly worse*
 
-[R3. 무작위 + 학습·검증 비율맞춤]  (200회 반복)
-    검증군 n=92, 양성 30.8%
-    ECE 0.3211 ± 0.0316  (범위 0.2455-0.4127)
-    AUROC 0.7257 | 보정기울기 0.4828
-    시간분할 대비 ECE 배율: 1.37배
-    무작위 ECE >= 시간분할 ECE : 0/200
-    p (Phipson-Smyth) = 0.0050   (단순 비율 0.0000)  *시간분할이 유의하게 나쁨*
+[R3. random + train and held-out rates matched]  (200 repeats)
+    held out n=92, positive 30.8%
+    ECE 0.3211 ± 0.0316  (range 0.2455-0.4127)
+    AUROC 0.7257 ± 0.0559 | calibration slope 0.4828 +- 0.1651
+    ECE ratio against the time split: 1.37
+    random ECE >= time-split ECE : 0/200
+    p (Phipson-Smyth) = 0.0050   (plain proportion 0.0000)  *the time split is significantly worse*
 
-[판정]
-  비율을 완전히 맞춘 무작위 분할(R3)에서도 ECE 0.3211로 낮게 유지됨
-  시간분할 ECE 0.4384는 그 1.37배
-  => 보정 붕괴는 유병률 차이가 아니라 시간에 따른 분포 이동에서 기인함
+[verdict]
+  even under the fully matched random split (R3), ECE stays low at 0.3211
+  the time-split ECE of 0.4384 is 1.37 times that
+  => the calibration collapse comes from the distribution shift over time, not from the difference in prevalence
 
 ======================================================================
-DICTrank (심장독성)
+DICTrank (cardiotoxicity)
 ======================================================================
-  학습군 n=652, 양성 77.0%
-  검증군 n=267, 양성 61.4%
+  train    n=652, positive 77.0%
+  held out n=267, positive 61.4%
 
-[T] 시간분할
+[T] time split
     ECE 0.2702 [95% CI 0.2279-0.3358]
-    AUROC 0.6198 | 보정기울기 0.2223
+    AUROC 0.6198 | calibration slope 0.2223
 
-[R1. 무작위 (표준)]  (200회 반복)
-    검증군 n=267, 양성 72.7%
-    ECE 0.1299 ± 0.0237  (범위 0.0658-0.2090)
-    AUROC 0.7016 | 보정기울기 0.4137
-    시간분할 대비 ECE 배율: 2.08배
-    무작위 ECE >= 시간분할 ECE : 0/200
-    p (Phipson-Smyth) = 0.0050   (단순 비율 0.0000)  *시간분할이 유의하게 나쁨*
+[R1. random (standard)]  (200 repeats)
+    held out n=267, positive 72.7%
+    ECE 0.1299 ± 0.0237  (range 0.0658-0.2090)
+    AUROC 0.7016 ± 0.0296 | calibration slope 0.4137 +- 0.0844
+    ECE ratio against the time split: 2.08
+    random ECE >= time-split ECE : 0/200
+    p (Phipson-Smyth) = 0.0050   (plain proportion 0.0000)  *the time split is significantly worse*
 
-[R2. 무작위 + 검증군 비율맞춤]  (200회 반복)
-    검증군 n=189, 양성 61.4%
-    ECE 0.1866 ± 0.0250  (범위 0.1199-0.2620)
-    AUROC 0.7023 | 보정기울기 0.4225
-    시간분할 대비 ECE 배율: 1.45배
-    무작위 ECE >= 시간분할 ECE : 0/200
-    p (Phipson-Smyth) = 0.0050   (단순 비율 0.0000)  *시간분할이 유의하게 나쁨*
+[R2. random + held-out rate matched]  (200 repeats)
+    held out n=189, positive 61.4%
+    ECE 0.1866 ± 0.0250  (range 0.1199-0.2620)
+    AUROC 0.7023 ± 0.0326 | calibration slope 0.4225 +- 0.0952
+    ECE ratio against the time split: 1.45
+    random ECE >= time-split ECE : 0/200
+    p (Phipson-Smyth) = 0.0050   (plain proportion 0.0000)  *the time split is significantly worse*
 
-[R3. 무작위 + 학습·검증 비율맞춤]  (200회 반복)
-    검증군 n=189, 양성 61.4%
-    ECE 0.2226 ± 0.0233  (범위 0.1501-0.2927)
-    AUROC 0.6933 | 보정기울기 0.3925
-    시간분할 대비 ECE 배율: 1.21배
-    무작위 ECE >= 시간분할 ECE : 6/200
-    p (Phipson-Smyth) = 0.0348   (단순 비율 0.0300)  *시간분할이 유의하게 나쁨*
+[R3. random + train and held-out rates matched]  (200 repeats)
+    held out n=189, positive 61.4%
+    ECE 0.2226 ± 0.0233  (range 0.1501-0.2927)
+    AUROC 0.6933 ± 0.0357 | calibration slope 0.3925 +- 0.0963
+    ECE ratio against the time split: 1.21
+    random ECE >= time-split ECE : 6/200
+    p (Phipson-Smyth) = 0.0348   (plain proportion 0.0300)  *the time split is significantly worse*
 
-[판정]
-  비율을 완전히 맞춘 무작위 분할(R3)에서도 ECE 0.2226로 낮게 유지됨
-  시간분할 ECE 0.2702는 그 1.21배
-  => 보정 붕괴는 유병률 차이가 아니라 시간에 따른 분포 이동에서 기인함
+[verdict]
+  even under the fully matched random split (R3), ECE stays low at 0.2226
+  the time-split ECE of 0.2702 is 1.21 times that
+  => the calibration collapse comes from the distribution shift over time, not from the difference in prevalence
 
 ======================================================================
-종합
+summary
 ======================================================================
 
-DILIrank (간독성)   시간분할 ECE = 0.4384
-  R1. 무작위 (표준)                     ECE 0.1309 (배율 3.35, p=0.0050)
-  R2. 무작위 + 검증군 비율맞춤               ECE 0.2495 (배율 1.76, p=0.0050)
-  R3. 무작위 + 학습·검증 비율맞춤             ECE 0.3211 (배율 1.37, p=0.0050)
+DILIrank (hepatotoxicity)   time-split ECE = 0.4384
+  R1. random (standard)            ECE 0.1309 (ratio 3.35, p=0.0050)
+  R2. random + held-out rate matched ECE 0.2495 (ratio 1.76, p=0.0050)
+  R3. random + train and held-out rates matched ECE 0.3211 (ratio 1.37, p=0.0050)
 
-DICTrank (심장독성)   시간분할 ECE = 0.2702
-  R1. 무작위 (표준)                     ECE 0.1299 (배율 2.08, p=0.0050)
-  R2. 무작위 + 검증군 비율맞춤               ECE 0.1866 (배율 1.45, p=0.0050)
-  R3. 무작위 + 학습·검증 비율맞춤             ECE 0.2226 (배율 1.21, p=0.0348)
+DICTrank (cardiotoxicity)   time-split ECE = 0.2702
+  R1. random (standard)            ECE 0.1299 (ratio 2.08, p=0.0050)
+  R2. random + held-out rate matched ECE 0.1866 (ratio 1.45, p=0.0050)
+  R3. random + train and held-out rates matched ECE 0.2226 (ratio 1.21, p=0.0348)

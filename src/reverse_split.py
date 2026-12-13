@@ -1,31 +1,35 @@
-"""§12.2 — 시간축을 거꾸로 돌린 분할 (미래로 학습, 과거로 검증).
+"""§12.2 - the time axis reversed (train on the future, test on the past).
 
-왜 필요한가
-----------
-§12 는 라벨 검열(최근 승인 약물은 노출 기간이 짧아 아직 독성이 보고되지
-않았을 수 있다)을 노출기간 절단·음성 가중·양측 절단으로 통제했다. 그런데
-그 셋은 모두 "검증군에서 미성숙한 라벨을 덜어내는" 방향이고, 검열 가설을
-정면으로 반증하지는 못한다.
+Why this is needed
+------------------
+§12 controlled for label censoring (a recently approved drug has had a short
+exposure period and its toxicity may not yet have been reported) by
+truncating on exposure, weighting the negatives and truncating on both sides.
+All three remove immature labels from the held-out set, and none of them
+refutes the censoring hypothesis head on.
 
-거꾸로 돌리면 정면으로 갈린다. 2010년 이후로 학습하고 2010년
-이전으로 검증하면, 검증군은 수십 년간 관찰된 성숙한 라벨이다. 검열
-가설이 맞다면 이 방향에서는 보정이 무너지지 않아야 한다. 그래도 무너지면
-원인은 라벨 성숙도가 아니라 분포 이동 쪽이다.
+Reversing the axis does. Training on 2010 onwards and testing on everything
+before 2010 makes the held-out labels the mature ones, observed for decades.
+If the censoring hypothesis is right, calibration should not break in this
+direction. If it breaks anyway, the cause is the distribution shift rather
+than label maturity.
 
-정방향과 같은 대조군(R1 크기맞춤 / R2 검증군 유병률맞춤 / R3 양측맞춤)을
-같은 반복 수로 붙여 ECE 배율과 순열 p 를 §8 과 같은 눈금으로 읽을 수 있게
-했다. 구현은 prevalence_control.py 와 같은 _shared 함수를 쓴다.
+The same controls as the forward direction (R1 size matched / R2 held-out
+prevalence matched / R3 both matched) are run at the same repeat count, so
+the ECE ratio and the permutation p read on the same scale as §8. The
+implementation uses the same _shared functions as prevalence_control.py.
 
-주의: 이것은 "미래 데이터로 과거를 예측한다" 는 비현실적 설정이다. 배포
-시나리오가 아니라 검열 가설을 가르는 대조 실험으로만 읽어야 한다.
+Note: training on the future to predict the past is not a realistic setting.
+Read it as a control experiment that separates the censoring hypothesis, not
+as a deployment scenario.
 
-사용법
+Usage
+-----
+    python src/reverse_split.py                # 200 control repeats
+    python src/reverse_split.py --reps 50      # a quick check
+
+Output
 ------
-    python src/reverse_split.py                # 대조군 200회
-    python src/reverse_split.py --reps 50      # 짧게 점검
-
-출력
-----
     results/reverse_split.csv
     results/reverse_split_summary.txt
 """
@@ -74,22 +78,24 @@ def run(name, fn, reps):
     df = S.load(os.path.join(PROC, fn))
     X = S.featurize(df["smiles"].tolist())
     y = df["y"].values
-    fwd_tr, fwd_te = S.temporal_masks(df)  # 정방향: 학습 <2010 / 검증 >=2010
-    rev_tr, rev_te = fwd_te, fwd_tr  # 역방향: 학습 >=2010 / 검증 <2010
+    fwd_tr, fwd_te = S.temporal_masks(df)  # forward: train <2010 / test >=2010
+    rev_tr, rev_te = fwd_te, fwd_tr  # reverse: train >=2010 / test <2010
 
     n_test = int(rev_te.sum())
     rate_t = float(y[rev_te].mean())
     rate_tr = float(y[rev_tr].mean())
 
     log("=" * 100)
-    log(f"{name}   역방향: 학습 {int(rev_tr.sum())}(>=2010) / " f"검증 {n_test}(<2010)")
-    log(f"         정방향 참고: 학습 {int(fwd_tr.sum())} / 검증 {int(fwd_te.sum())}")
+    log(f"{name}   reverse: train {int(rev_tr.sum())}(>=2010) / " f"test {n_test}(<2010)")
+    log(f"         forward for reference: train {int(fwd_tr.sum())} / test {int(fwd_te.sum())}")
     log("=" * 100)
     log(
-        f"학습군 양성률 {rate_tr:.4f} / 검증군 양성률 {rate_t:.4f} "
-        f"(이동 {rate_t - rate_tr:+.4f})"
+        f"training positive rate {rate_tr:.4f} / held-out positive rate {rate_t:.4f} "
+        f"(shift {rate_t - rate_tr:+.4f})"
     )
-    log("  정방향과 이동 **방향이 반대**인 것이 정상이다 — 같은 두 집단의 역할만 바꿨다.")
+    log(
+        "  The shift running **the other way** from the forward direction is expected - the two groups have simply swapped roles."
+    )
     log("")
 
     obs = evaluate(y[rev_tr], X[rev_tr], y[rev_te], X[rev_te])
@@ -98,8 +104,8 @@ def run(name, fn, reps):
     rows = [
         {
             "dataset": name,
-            "direction": "정방향(참고)",
-            "setting": "T. 시간분할",
+            "direction": "forward (reference)",
+            "setting": "T. time split",
             "n_test": int(fwd_te.sum()),
             "pos_rate": float(y[fwd_te].mean()),
             "n_rep_valid": np.nan,
@@ -111,8 +117,8 @@ def run(name, fn, reps):
         },
         {
             "dataset": name,
-            "direction": "역방향",
-            "setting": "T. 시간분할",
+            "direction": "reverse",
+            "setting": "T. time split",
             "n_test": n_test,
             "pos_rate": rate_t,
             "n_rep_valid": np.nan,
@@ -125,25 +131,25 @@ def run(name, fn, reps):
     ]
 
     log(
-        f"{'설정':30s} {'검증n':>6s} {'양성률':>7s} {'AUROC':>7s} {'ECE':>8s} "
-        f"{'기울기':>8s} {'배율':>6s} {'기여율':>7s} {'초과':>9s} {'p':>8s}"
+        f"{'setting':30s} {'held n':>6s} {'pos rate':>7s} {'AUROC':>7s} {'ECE':>8s} "
+        f"{'slope':>8s} {'ratio':>6s} {'share':>7s} {'excess':>9s} {'p':>8s}"
     )
     log("-" * 100)
     log(
-        f"{'정방향 T (참고)':30s} {int(fwd_te.sum()):6d} {float(y[fwd_te].mean()):7.4f} "
+        f"{'forward T (reference)':30s} {int(fwd_te.sum()):6d} {float(y[fwd_te].mean()):7.4f} "
         f"{fwd['auroc']:7.4f} {fwd['ece']:8.4f} {fwd['slope']:8.4f} "
         f"{'—':>6s} {'—':>7s} {'—':>9s} {'—':>8s}"
     )
     log(
-        f"{'역방향 T':30s} {n_test:6d} {rate_t:7.4f} "
+        f"{'reverse T':30s} {n_test:6d} {rate_t:7.4f} "
         f"{obs['auroc']:7.4f} {obs['ece']:8.4f} {obs['slope']:8.4f} "
         f"{'—':>6s} {'—':>7s} {'—':>9s} {'—':>8s}"
     )
 
     configs = [
-        ("R1. 무작위 (표준)", False, False),
-        ("R2. 무작위 + 검증군 비율맞춤", True, False),
-        ("R3. 무작위 + 학습·검증 비율맞춤", True, True),
+        ("R1. random (standard)", False, False),
+        ("R2. random + held-out rate matched", True, False),
+        ("R3. random + train and held-out rates matched", True, True),
     ]
 
     for tag, match_test, match_train in configs:
@@ -168,14 +174,14 @@ def run(name, fn, reps):
             RES_.append(e["res"])
             N.append(len(ti))
         if not E:
-            log(f"{tag:30s} 유효 반복 0회 — 건너뜀")
+            log(f"{tag:30s} no valid repeats - skipped")
             continue
         E = np.array(E)
         n_ge = int((E >= obs["ece"]).sum())
         p = phipson_smyth(n_ge, len(E))
         ratio = obs["ece"] / float(E.mean())
         d_rel = obs["rel"] - float(np.mean(REL))
-        d_res = float(np.mean(RES_)) - obs["res"]  # 손실 방향을 양수로
+        d_res = float(np.mean(RES_)) - obs["res"]  # the loss is taken as positive
         share = d_rel / (d_rel + d_res) * 100 if (d_rel + d_res) != 0 else np.nan
         log(
             f"{tag:30s} {int(np.mean(N)):6d} {rate_t:7.4f} "
@@ -186,7 +192,7 @@ def run(name, fn, reps):
         rows.append(
             {
                 "dataset": name,
-                "direction": "역방향",
+                "direction": "reverse",
                 "setting": tag,
                 "n_test": int(np.mean(N)),
                 "pos_rate": rate_t,
@@ -212,8 +218,8 @@ def main():
     ap.add_argument("--reps", type=int, default=200)
     a = ap.parse_args()
 
-    log("역방향 시간분할 — 미래로 학습하고 과거로 검증 (§12.2)")
-    log(f"대조군 반복 {a.reps}회, 시드 {S.SEED}")
+    log("Reversed time split - train on the future, test on the past (§12.2)")
+    log(f"{a.reps} control repeats, seed {S.SEED}")
     log("")
     rows = []
     for name, fn in S.DATASETS:
@@ -223,29 +229,31 @@ def main():
     out.to_csv(os.path.join(RES, "reverse_split.csv"), index=False, encoding="utf-8")
 
     log("=" * 100)
-    log("판정")
+    log("verdict")
     log("=" * 100)
-    log("[읽는 법] 역방향에서도 ECE 배율이 1 을 넘고 보정 기여율이 과반이면,")
-    log("          보정 붕괴는 '최근 라벨이 미성숙해서' 생기는 것이 아니다 —")
-    log("          역방향의 검증군은 수십 년 관찰된 성숙한 라벨이기 때문이다.")
-    log("          반대로 역방향에서 붕괴가 사라지면 §12 의 검열 통제가 불충분했다는")
-    log("          뜻이고, 그 경우 본문의 인과 서술을 약하게 고쳐야 한다.")
+    log("[how to read] If the ECE ratio exceeds 1 in the reverse direction too and the")
+    log("              calibration share is above half, the collapse is not caused by")
+    log("              recent labels being immature - the held-out labels here have")
+    log("              been observed for decades. If the collapse disappears in")
+    log(
+        "              reverse, the censoring controls of §12 were insufficient and the causal wording in the text has to be weakened."
+    )
     log("")
     for d in out.dataset.unique():
-        g = out[(out.dataset == d) & (out.direction == "역방향")]
+        g = out[(out.dataset == d) & (out.direction == "reverse")]
         t = g[g.setting.str.startswith("T")]
         for b in ("R1", "R2", "R3"):
             rr = g[g.setting.str.startswith(b)]
             if not len(t) or not len(rr):
                 continue
             log(
-                f"  {d} 역방향 {b}: ECE {float(t.ece.iloc[0]):.4f} 대 "
-                f"{float(rr.ece.iloc[0]):.4f} → 배율 {float(rr.ece_ratio.iloc[0]):.2f}, "
-                f"기여율 {float(rr.share_rel.iloc[0]):.1f}%, "
+                f"  {d} reverse {b}: ECE {float(t.ece.iloc[0]):.4f} against "
+                f"{float(rr.ece.iloc[0]):.4f} -> ratio {float(rr.ece_ratio.iloc[0]):.2f}, "
+                f"share {float(rr.share_rel.iloc[0]):.1f}%, "
                 f"p {float(rr.p_phipson_smyth.iloc[0]):.4f}"
             )
     log("")
-    log(f"저장: {os.path.join(RES, 'reverse_split.csv')}")
+    log(f"saved: {os.path.join(RES, 'reverse_split.csv')}")
     log(f"      {os.path.join(RES, 'reverse_split_summary.txt')}")
     log.save(Path(RES) / "reverse_split_summary.txt")
 

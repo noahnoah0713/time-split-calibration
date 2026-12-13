@@ -1,56 +1,63 @@
-"""재보정 사다리에 보정기 네 개를 더 붙인다 — "두 개만 시도했다" 를 막는다.
+"""Add four more calibrators to the recalibration ladder - heading off "only two were tried".
 
-왜 필요한가
-----------
-§10 은 재보정을 Platt·Isotonic·사전확률 셋으로 시험하고 "사후 재보정으로는
-일부만 되돌아온다" 고 결론했다. 보정 문헌을 아는 심사자는 바로 묻는다 —
-"보정기를 두 개만 써 보고 재보정이 안 된다고 결론했는가." 특히 두 개가
-자주 지목된다.
+Why this is needed
+------------------
+§10 tried Platt, isotonic and the prior shift, and concluded that post-hoc
+recalibration recovers only part of the loss. A referee who knows the
+calibration literature asks at once whether that conclusion rests on having
+tried two calibrators. Two are usually named.
 
-  베타 보정 (Kull 2017)        Platt 은 로짓에 선형 — 확률의 양 끝에서
-                              경직되어 있다. 베타 보정은 log p 와
-                              log(1-p) 를 따로 쓰므로 양 끝을 따로 휜다.
-  Venn-ABERS (Vovk 2014)      Isotonic 을 conformal 틀에 넣은 것. 이 논문은
-                              이미 §11 에서 conformal 을 쓰므로 가장
-                              자연스러운 보완이고, 점추정이 아니라 구간
-                              을 준다는 점이 다르다.
+  beta calibration (Kull 2017)   Platt is linear in the logit and so is rigid
+                                 at both ends of the probability range. Beta
+                                 calibration uses log p and log(1-p)
+                                 separately and bends the ends independently.
+  Venn-ABERS (Vovk 2014)         Isotonic inside a conformal framework. This
+                                 paper already uses conformal prediction in
+                                 §11, so it is the natural complement, and it
+                                 returns an interval rather than a point.
 
-여기에 둘을 더 붙인다.
+Two more are added here.
 
-  온도 조정                    로짓에 기울기 하나만.
-                              2026-10-20 추가: 이 예상은 틀렸다. 절편을
-                              고정하므로 밀림을 못 고칠 것이라고 적어 두었는데,
-                              실제로는 두 데이터셋 모두에서 Platt 보다 ECE 가
-                              낮다. 이유는 그 반대다 — Platt 이 학습군 내부
-                              보정셋에서 학습시대 유병률에 맞는 절편을
-                              배워 검증군에 가져오는 것이 해롭고, 절편을 0 으로
-                              고정하면 그 잘못된 절편을 안 들여온다.
-  Platt + 사전확률 합성         학습군 내부 Platt 뒤에 검증군 유병률로 절편을
-                              다시 민다. §10 의 B 와 D 를 이어 붙인 것.
+  temperature scaling            One slope on the logit.
+                                 Added 2026-10-20: this expectation was
+                                 wrong. The note said that fixing the
+                                 intercept would leave the shift uncorrected,
+                                 and in fact the ECE is below Platt's on both
+                                 datasets. The reason is the opposite:
+                                 Platt learns an intercept from the internal
+                                 calibration set that suits the training era
+                                 and carries it to the held-out set, which
+                                 hurts; pinning the intercept at 0 keeps that
+                                 wrong intercept out.
+  Platt then prior shift         Platt inside the training set, then the
+                                 intercept shifted again by the held-out
+                                 prevalence. B and D of §10 in series.
 
-설계
-----
-분할·모델·보정셋은 §10(recalibration.py)과 완전히 같다 — 연도 정렬 후
-학습군의 뒤 25%. 그래서 B(Platt)·C(Isotonic)를 그대로 재현해야 하고,
-재현되지 않으면 스크립트가 그 자리에서 멈춘다. 재적합은 데이터셋당 두 번
-(적합셋 모델, 전체학습 모델)뿐이고 보정기는 저장된 확률만 쓴다.
-
-회복률 정의도 §10 과 같다 — (A.ECE − X.ECE) / (A.ECE − E.ECE) × 100.
-E 는 검증군 라벨로 적합한 oracle Platt 상한이다.
-
-Venn-ABERS 는 어떻게 점추정으로 만드는가
---------------------------------------
-IVAP(inductive Venn-ABERS)는 검증 분자 하나마다 그 분자의 라벨을 0 으로
-가정한 isotonic 과 1 로 가정한 isotonic 을 각각 적합해 [p0, p1] 을 낸다.
-그 구간이 Venn-ABERS 의 출력이고, 점추정이 필요할 때는 보통 중점을 쓴다.
-구간 폭도 함께 적는다 — 폭이 넓다면 그 자체가 "보정셋이 작다" 는 증거다.
-
-사용법
+Design
 ------
+The split, the model and the calibration set are exactly those of §10
+(recalibration.py): sorted by year, the last 25% of the training set. So B
+(Platt) and C (isotonic) have to reproduce, and the script stops on the spot
+if they do not. Only two refits happen per dataset (the fitting-set model and
+the whole-training model) and the calibrators use the stored probabilities.
+
+Recovery is defined as in §10: (A.ECE - X.ECE) / (A.ECE - E.ECE) x 100,
+where E is the oracle Platt upper bound fitted on the held-out labels.
+
+How Venn-ABERS becomes a point estimate
+---------------------------------------
+IVAP (inductive Venn-ABERS) fits, for each held-out molecule, one isotonic
+regression assuming its label is 0 and another assuming it is 1, giving
+[p0, p1]. That interval is the Venn-ABERS output, and the midpoint is the
+usual point estimate. The interval width is reported too - a wide one is
+itself evidence that the calibration set is small.
+
+Usage
+-----
     python src/extra_calibrators.py
 
-출력
-----
+Output
+------
     results/extra_calibrators.csv
     results/extra_calibrators_summary.txt
 """
@@ -83,41 +90,42 @@ N_BOOT = 2000
 
 
 def logit(p):
-    """§10(recalibration.py)의 to_logit 과 같은 식이어야 한다.
+    """Has to be the same expression as to_logit in §10 (recalibration.py).
 
-    처음에는 p 만 자르고 1-p 를 계산했는데, §10 은 분자와 분모를 각각
-    자른다. 입력이 극단값일 때 마지막 비트가 달라지고, 그것이 lbfgs 가
-    닿는 해를 미세하게 바꿔 DICTrank Platt 의 ECE 가 3.6e-05 어긋났다.
-    분할은 맞았는데 재현 확인이 '다르다' 로 나왔다 (2026-10-20).
+    This first clipped p and computed 1-p from it, where §10 clips the
+    numerator and the denominator separately. On an extreme input the last
+    bit differs, which moved the solution lbfgs reaches just enough to put
+    the DICTrank Platt ECE 3.6e-05 out. The split was right and the
+    reproduction check still read 'differs' (2026-10-20).
     """
     p = np.asarray(p, dtype=float)
     return np.log(np.clip(p, S.EPS, 1 - S.EPS) / np.clip(1 - p, S.EPS, 1 - S.EPS))
 
 
-# ------------------------------------------------------------ 보정기
+# ------------------------------------------------------------ calibrators
 def platt(p_cal, y_cal, p_te):
-    """§10 의 B 와 같은 구현."""
+    """The implementation of B in §10."""
     lr = LogisticRegression(penalty=None, solver="lbfgs", max_iter=1000)
     lr.fit(logit(p_cal).reshape(-1, 1), np.asarray(y_cal))
     return lr.predict_proba(logit(p_te).reshape(-1, 1))[:, 1]
 
 
 def isotonic(p_cal, y_cal, p_te):
-    """§10 의 C 와 같은 구현."""
+    """The implementation of C in §10."""
     ir = IsotonicRegression(out_of_bounds="clip", y_min=0, y_max=1)
     ir.fit(p_cal, np.asarray(y_cal))
     return np.clip(ir.predict(p_te), S.EPS, 1 - S.EPS)
 
 
 def temperature(p_cal, y_cal, p_te):
-    """로짓에 기울기만 (절편 없음). 밀림을 고칠 수 없다는 예상의 대조군."""
+    """Slope only on the logit, no intercept. The control for the expectation that a shift cannot be corrected."""
     lr = LogisticRegression(penalty=None, solver="lbfgs", max_iter=1000, fit_intercept=False)
     lr.fit(logit(p_cal).reshape(-1, 1), np.asarray(y_cal))
     return lr.predict_proba(logit(p_te).reshape(-1, 1))[:, 1]
 
 
 def beta_calib(p_cal, y_cal, p_te):
-    """베타 보정 (Kull et al. 2017) — log p 와 log(1-p) 를 따로 쓴다."""
+    """Beta calibration (Kull et al. 2017) - log p and log(1-p) used separately."""
 
     def feat(p):
         p = np.clip(np.asarray(p, dtype=float), S.EPS, 1 - S.EPS)
@@ -129,7 +137,7 @@ def beta_calib(p_cal, y_cal, p_te):
 
 
 def venn_abers(p_cal, y_cal, p_te):
-    """IVAP. 분자마다 [p0, p1] 을 내고 중점을 점추정으로 쓴다."""
+    """IVAP. [p0, p1] per molecule, with the midpoint as the point estimate."""
     p_cal = np.asarray(p_cal, dtype=float)
     y_cal = np.asarray(y_cal, dtype=int)
     lo = np.empty(len(p_te))
@@ -145,14 +153,14 @@ def venn_abers(p_cal, y_cal, p_te):
 
 
 def platt_then_prior(p_cal, y_cal, p_te, pi_src, pi_tgt):
-    """B 뒤에 D — 학습군 내부 Platt 후 검증군 유병률로 절편을 다시 민다."""
+    """B then D - Platt inside the training set, then the intercept shifted by the held-out prevalence."""
     q = platt(p_cal, y_cal, p_te)
     odds = (pi_tgt / (1 - pi_tgt)) / (pi_src / (1 - pi_src))
     return 1.0 / (1.0 + np.exp(-(logit(q) + np.log(odds))))
 
 
 def boot_ece_ci(y, p, n_boot=N_BOOT, seed=S.SEED):
-    """검증군 재표집으로 ECE 95% 구간 (모델 재적합 없음)."""
+    """A 95% ECE interval by resampling the held-out set (no refitting)."""
     r = np.random.default_rng(seed)
     y = np.asarray(y)
     p = np.asarray(p)
@@ -169,7 +177,7 @@ def boot_ece_ci(y, p, n_boot=N_BOOT, seed=S.SEED):
 
 
 def canonical_split(df):
-    """§10(recalibration.py)과 같은 분할 — 연도 정렬 후 뒤 25%."""
+    """The split of §10 (recalibration.py) - sorted by year, the last 25%."""
     d = df.sort_values("approval_year").reset_index(drop=True)
     yr = d["approval_year"].values
     tr = np.where(yr < S.CUTOFF)[0]
@@ -193,29 +201,29 @@ def run(name, fn):
     pi_tr, pi_te = float(y[tr_all].mean()), float(y_te.mean())
 
     ece_A = S.ece(y_te, p_A)
-    ece_E = S.ece(y_te, platt(p_A, y_te, p_A))  # oracle 상한 (§10 의 E)
+    ece_E = S.ece(y_te, platt(p_A, y_te, p_A))  # the oracle bound (E in §10)
     den = ece_A - ece_E
 
     log("=" * 116)
     log(
-        "%s   적합 %d / 보정 %d / 검증 %d   A.ECE %.4f  E.ECE %.4f  간격 %.4f"
+        "%s   fit %d / calibrate %d / held out %d   A.ECE %.4f  E.ECE %.4f  gap %.4f"
         % (name, len(fit_i), len(cal_i), len(te_i), ece_A, ece_E, den)
     )
     log("=" * 116)
 
     va_mid, va_lo, va_hi = venn_abers(p_cal, y_cal, p_te)
     arms = [
-        ("B. Platt (§10 재현)", platt(p_cal, y_cal, p_te)),
-        ("C. Isotonic (§10 재현)", isotonic(p_cal, y_cal, p_te)),
-        ("F. 온도 조정", temperature(p_cal, y_cal, p_te)),
-        ("G. 베타 보정", beta_calib(p_cal, y_cal, p_te)),
-        ("H. Venn-ABERS (중점)", va_mid),
-        ("I. Platt → 사전확률", platt_then_prior(p_cal, y_cal, p_te, pi_tr, pi_te)),
+        ("B. Platt (reproducing §10)", platt(p_cal, y_cal, p_te)),
+        ("C. isotonic (reproducing §10)", isotonic(p_cal, y_cal, p_te)),
+        ("F. temperature scaling", temperature(p_cal, y_cal, p_te)),
+        ("G. beta calibration", beta_calib(p_cal, y_cal, p_te)),
+        ("H. Venn-ABERS (midpoint)", va_mid),
+        ("I. Platt then prior shift", platt_then_prior(p_cal, y_cal, p_te, pi_tr, pi_te)),
     ]
 
     log(
         "%-24s %8s %-18s %8s %8s %8s %9s"
-        % ("보정기", "ECE", "ECE 95%CI", "회복률%", "AUROC", "기울기", "평균예측")
+        % ("calibrator", "ECE", "ECE 95%CI", "recovery%", "AUROC", "slope", "mean pred")
     )
     log("-" * 116)
     rows = []
@@ -254,7 +262,7 @@ def run(name, fn):
         )
     log("")
     log(
-        "  Venn-ABERS 구간 폭 평균 %.4f (최대 %.4f) — 폭이 넓으면 보정셋이 작다는 뜻이다."
+        "  mean Venn-ABERS interval width %.4f (largest %.4f) - a wide interval means the calibration set is small."
         % (float(np.mean(va_hi - va_lo)), float(np.max(va_hi - va_lo)))
     )
     log("")
@@ -264,24 +272,27 @@ def run(name, fn):
 def judge(d):
     rec = pd.read_csv(os.path.join(RES, "recalibration_results.csv"))
     log("=" * 116)
-    log("§10 재현 확인")
+    log("reproducing §10")
     log("=" * 116)
-    # 2026-10-20: 처음에는 ECE 만 대조했다. 그런데 §10 과 이 절이 기울기를
-    # 0.8969 대 0.8962 로 다르게 적고 있었고(단정밀도 문제, diff_ladder.py),
-    # ECE 는 소수 4자리에서 같아서 그 대조를 통과했다. 그래서 보고하는 열을
-    # 전부 대조한다 — 한 열만 보면 이런 불일치를 놓친다.
+    # 2026-10-20: only the ECE was compared at first. But §10 and this section
+    # were recording the slope as 0.8969 against 0.8962 (the single-precision
+    # problem, see diff_ladder.py), and the ECEs agreed to four decimals, so the
+    # check passed. Every reported column is compared now - looking at one column misses this.
     worst = 0.0
     COLS = (("ECE", "ece"), ("slope", "slope"), ("AUROC", "auroc"), ("mean_pred", "mean_pred"))
     for ds in d.dataset.unique():
         g = rec[rec.dataset.str.startswith(ds)]
-        for pre, tag in (("B.", "B. Platt (§10 재현)"), ("C.", "C. Isotonic (§10 재현)")):
+        for pre, tag in (
+            ("B.", "B. Platt (reproducing §10)"),
+            ("C.", "C. isotonic (reproducing §10)"),
+        ):
             r10 = g[g.method.str.startswith(pre)].iloc[0]
             r05 = d[(d.dataset == ds) & (d.calibrator == tag)].iloc[0]
             for c10, c05 in COLS:
                 a, b = float(r10[c10]), float(r05[c05])
                 worst = max(worst, abs(a - b))
                 log(
-                    "  %s %-10s %-10s §10 %.8f  여기 %.8f  차 %.2e%s"
+                    "  %s %-10s %-10s §10 %.8f  here %.8f  difference %.2e%s"
                     % (
                         ds,
                         tag.split(" ")[1],
@@ -289,43 +300,49 @@ def judge(d):
                         a,
                         b,
                         abs(a - b),
-                        "" if ("%.4f" % a) == ("%.4f" % b) else "  *** 보고 자리수가 다르다 ***",
+                        (
+                            ""
+                            if ("%.4f" % a) == ("%.4f" % b)
+                            else "  *** differs at the reported precision ***"
+                        ),
                     )
                 )
         for pre, lab in (("A.", "ece_A"), ("E.", "ece_E")):
             a = float(g[g.method.str.startswith(pre)].ECE.iloc[0])
             b = float(d[d.dataset == ds][lab].iloc[0])
             worst = max(worst, abs(a - b))
-            log("  %s %-22s §10 %.6f  여기 %.6f  차 %.2e" % (ds, lab, a, b, abs(a - b)))
-    # 2026-10-20: 한때 여기서 3.6e-05 가 나왔고 나는 그것을 "lbfgs 의 실행 간
-    # 비결정성" 이라고 적었다. 틀렸다. src/diff_ladder.py 가 단계별로 이분해
-    # 찾아낸 원인은 단정밀도였다 — recalibration.py 의 to_logit 이
-    # XGBoost 의 float32 확률을 캐스팅하지 않아 Platt 적합이 단정밀도로
-    # 일어났다. 캐스팅을 넣어 해결했고(check_determinism [1d] 가 매번
-    # 확인한다), 그 뒤로는 1e-8 수준이어야 한다. 1e-4 이상이면 분할이
-    # 어긋난 것으로 읽는다.
+            log("  %s %-22s §10 %.6f  here %.6f  difference %.2e" % (ds, lab, a, b, abs(a - b)))
+    # 2026-10-20: this once produced 3.6e-05 and I wrote it down as
+    # "non-determinism of lbfgs between runs". That was wrong. src/diff_ladder.py
+    # bisected the ladder and found single precision: to_logit in
+    # recalibration.py did not cast XGBoost's float32 probabilities, so the Platt
+    # fit ran in single precision. A cast fixed it (check_determinism [1d] checks
+    # this every run) and the difference should be around 1e-8 since. Anything
+    # above 1e-4 means the split has drifted.
     log(
-        "  최대차 %.2e — %s"
+        "  largest difference %.2e - %s"
         % (
             worst,
             (
-                "같다"
+                "same"
                 if worst < 1e-9
                 else (
-                    "보고 자리수 안에서 같다 (부동소수 수준) — 분할은 맞다"
+                    "same at the reported precision (floating-point level) - the split is right"
                     if worst < 1e-4
-                    else "**다르다. 분할이 어긋났다**"
+                    else "**differs. The split has drifted**"
                 )
             ),
         )
     )
     log("")
     log("=" * 116)
-    log("판정")
+    log("verdict")
     log("=" * 116)
-    log('[읽는 법] 새 보정기가 §10 의 B·C 보다 ECE 를 낮추면 "두 개만 시도했다" 가')
-    log("          유효한 지적이 된다. 낮추지 못하면 §10 의 결론이 보정기 선택의")
-    log("          산물이 아니라는 증거다.")
+    log("[how to read] If a new calibrator lowers the ECE below B and C of §10,")
+    log("              'only two were tried' becomes a fair criticism. If none does, that is")
+    log(
+        "              evidence that the §10 conclusion is not an artefact of the choice of calibrator."
+    )
     log("")
     for ds in d.dataset.unique():
         g = d[d.dataset == ds]
@@ -333,43 +350,47 @@ def judge(d):
         new = g[g.calibrator.str.startswith(("F.", "G.", "H."))]
         bb = base.loc[base.ece.idxmin()]
         nn = new.loc[new.ece.idxmin()]
-        # 구간이 겹치면 "더 낫다" 고 말할 수 없다
+        # overlapping intervals mean 'better' cannot be claimed
         better = (nn.ece < bb.ece) and (nn.ece_hi < bb.ece_lo)
         log(
-            "  %s — 기존 최선 %s (ECE %.4f [%.4f, %.4f], 회복률 %.1f%%)"
+            "  %s - best existing %s (ECE %.4f [%.4f, %.4f], recovery %.1f%%)"
             % (ds, bb.calibrator.split(" ")[1], bb.ece, bb.ece_lo, bb.ece_hi, bb.recovery)
         )
         log(
-            "       신규 최선 %s (ECE %.4f [%.4f, %.4f], 회복률 %.1f%%)"
+            "       best new      %s (ECE %.4f [%.4f, %.4f], recovery %.1f%%)"
             % (nn.calibrator.split(" ")[1], nn.ece, nn.ece_lo, nn.ece_hi, nn.recovery)
         )
         log(
             "       → %s"
             % (
-                "**신규 보정기가 유의하게 낫다 — §10 의 결론을 고쳐야 한다**"
+                "**a new calibrator is significantly better - the §10 conclusion has to change**"
                 if better
                 else (
-                    "점추정은 더 낮지만 구간이 겹친다 — 더 낫다고 말할 수 없다"
+                    "the point estimate is lower but the intervals overlap - 'better' cannot be claimed"
                     if nn.ece < bb.ece
-                    else "신규 보정기 중 기존을 넘는 것이 없다 — §10 의 결론은 "
-                    "보정기 선택의 산물이 아니다"
+                    else "no new calibrator beats the existing ones - the §10 conclusion is not "
+                    "an artefact of the choice of calibrator"
                 )
             )
         )
         _i = g[g.calibrator.str.startswith("I.")]
         if len(_i):
             log(
-                "       참고: Platt → 사전확률 합성은 회복률 %.1f%% 다 "
-                "(검증군 유병률을 알아야 하므로 배포할 수 없다, §10.2)" % float(_i.recovery.iloc[0])
+                "       note: Platt then prior shift recovers %.1f%% "
+                "(it needs the held-out prevalence, so it cannot be deployed; §10.2)"
+                % float(_i.recovery.iloc[0])
             )
         log("")
-    log("저장: %s" % OUT)
+    log("saved: %s" % OUT)
 
 
 def main():
-    log("재보정 사다리에 보정기 네 개를 더 붙인다")
-    log("베타 보정 · Venn-ABERS · 온도 조정 · Platt→사전확률 합성")
-    log("분할·모델·보정셋·회복률 정의는 §10 과 같다. 시드 %d" % S.SEED)
+    log("Four more calibrators on the recalibration ladder")
+    log("beta calibration, Venn-ABERS, temperature scaling, Platt then prior shift")
+    log(
+        "The split, model, calibration set and definition of recovery are those of §10. Seed %d"
+        % S.SEED
+    )
     log("")
     rows = []
     for name, fn in S.DATASETS:

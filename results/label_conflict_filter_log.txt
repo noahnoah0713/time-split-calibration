@@ -1,17 +1,17 @@
-라벨 충돌 필터: 같은 구조로 접히면서 라벨이 엇갈린 그룹을 제외
+label-conflict filter: remove groups that fold onto one structure with disagreeing labels
 ==========================================================================
-규칙: 충돌한 그룹은 어느 쪽도 채택하지 않고 전부 뺀다.
-      결과를 보지 않고 적용되는 규칙이다.
+Rule: a conflicted group is removed in full; neither side is adopted.
+      The rule is applied without looking at the results.
 
-DILIrank: 라벨 충돌 그룹 1개
-DILIrank: 제외할 행 없음 (이미 적용됨 또는 해당 없음) — 860행 유지
+DILIrank: 1 conflicted groups
+DILIrank: nothing to remove (already applied or not applicable) - 860 rows kept
 
-DICTrank: 라벨 충돌 그룹 13개
-DICTrank: 제외할 행 없음 (이미 적용됨 또는 해당 없음) — 919행 유지
+DICTrank: 13 conflicted groups
+DICTrank: nothing to remove (already applied or not applicable) - 919 rows kept
 
 ==========================================================================
-총 0건 제외
+0 removed in total
 
-되돌리려면 *_preconflict.csv 를 원래 이름으로 복사하면 된다.
-제외된 그룹 전체 내역: /Users/noah/Desktop/연구/FDA/results/label_conflict_groups.csv
-  (보충자료용. 본문 Methods 에 규칙을 그대로 적을 것)
+To undo this, copy *_preconflict.csv back over the original names.
+full record of the removed groups: /Users/noah/Desktop/연구/FDA/results/label_conflict_groups.csv
+  (for the supplement; state the rule as it stands in Methods)

@@ -1,25 +1,28 @@
 """
-승인연도 배정 검수
+Audit the assigned approval years.
 
-왜 필요한가:
-    Drugs@FDA의 Submissions.txt에는 1982년 이전 승인 기록이 거의 없다.
-    그래서 오래된 약은 '가장 이른 승인'이 훗날의 보충신청이나 신규 제형으로
-    잡혀, 실제보다 훨씬 최근 연도가 배정될 수 있다. 그런 화합물이 검증군
-    (2010년 이후)에 잘못 들어가면 시간분할 성능이 실제보다 좋게 나온다.
+Why this is needed:
+    Submissions.txt in Drugs@FDA holds almost no approvals from before 1982.
+    For an older drug the 'earliest approval' therefore lands on a later
+    supplement or a new formulation, and the assigned year can be far more
+    recent than the truth. A compound that slips into the held-out set (2010
+    onwards) that way makes time-split performance look better than it is.
 
-무엇을 확인하는가:
-    1) 라벨 공개연도 이후로 배정된 화합물  (논리적으로 불가능)
-    2) 배정된 연도와, 더 느슨한 이름 키로 찾은 최소 연도의 차이
-       (차이가 크면 같은 성분의 더 이른 승인을 놓쳤다는 뜻)
-    3) 두 데이터셋에 공통으로 있는 화합물의 연도 불일치
-    4) 검증군(2010년 이후) 전체 목록 - 육안 검수용
+What is checked:
+    1) compounds assigned a year later than the label's release year
+       (logically impossible)
+    2) the gap between the assigned year and the earliest year found under a
+       looser name key (a large gap means an earlier approval of the same
+       ingredient was missed)
+    3) year disagreements for compounds present in both datasets
+    4) the whole held-out set (2010 onwards), for review by eye
 
-사용법:
+Usage:
     python src/check_years.py
 
-출력:
-    results/year_audit.csv          화합물별 상세
-    results/year_audit_summary.txt  요약
+Output:
+    results/year_audit.csv          per compound
+    results/year_audit_summary.txt  summary
 """
 
 import re
@@ -35,7 +38,7 @@ RES.mkdir(exist_ok=True)
 
 CUTOFF = 2010
 LABEL_FREEZE = {"DILIrank": 2025, "DICTrank": 2023}
-BIG_GAP = 5  # 배정연도와 최소연도가 이만큼 벌어지면 보고
+BIG_GAP = 5  # report once the assigned year and the earliest year are this far apart
 
 SALT_WORDS = {
     "hydrochloride",
@@ -145,10 +148,11 @@ def load_fda():
 
 
 def min_year_tight(ing, name):
-    """엄격한 키(정규화 전체 / 염 제거)로만 찾은 최소 연도.
+    """The earliest year found under the strict keys only (full normalisation,
+    salt stripped).
 
-    첫 단어 키는 쓰지 않는다. 'Sodium zirconium cyclosilicate'가 'sodium'에
-    걸려 1946년으로 잡히는 식의 거짓 양성이 대량 발생하기 때문이다.
+    The first-word key is not used: it produces false positives in bulk, such
+    as 'Sodium zirconium cyclosilicate' matching 'sodium' and landing on 1946.
     """
     n1, n2 = norm(name), strip_salt(name)
     m = (ing.k_full == n1) | (ing.k_salt == n2) | (ing.k_full == n2)
@@ -157,15 +161,19 @@ def min_year_tight(ing, name):
 
 
 def main():
-    log("승인연도 배정 검수")
+    log("approval year audit")
     log("=" * 70)
     ing = load_fda()
-    log(f"Drugs@FDA 고유 성분 {len(ing):,}개, 연도 {int(ing.year.min())}-{int(ing.year.max())}")
     log(
-        f"1982년 이전 승인으로 기록된 성분: {(ing.year < 1982).sum():,}개 "
+        f"{len(ing):,} distinct Drugs@FDA ingredients, years {int(ing.year.min())}-{int(ing.year.max())}"
+    )
+    log(
+        f"ingredients recorded as approved before 1982: {(ing.year < 1982).sum():,} "
         f"({(ing.year < 1982).mean():.1%})"
     )
-    log("  -> 이 비율이 낮다는 것 자체가 옛 승인 기록의 결손을 보여준다.\n")
+    log(
+        "  -> that this share is low is itself the evidence that old approval records are missing.\n"
+    )
 
     rows = []
     for ds, path, col in [
@@ -173,13 +181,13 @@ def main():
         ("DICTrank", PROC / "dictrank_processed.csv", "CompoundName"),
     ]:
         if not path.exists():
-            log(f"{ds}: {path.name} 없음 - 건너뜀")
+            log(f"{ds}: {path.name} missing - skipped")
             continue
         df = pd.read_csv(path).dropna(subset=["approval_year"]).copy()
         df["approval_year"] = df["approval_year"].astype(int)
         freeze = LABEL_FREEZE[ds]
         log("=" * 70)
-        log(f"{ds}   (n={len(df)}, 라벨 공개 {freeze}년)")
+        log(f"{ds}   (n={len(df)}, label released {freeze})")
         log("=" * 70)
 
         for _, r in df.iterrows():
@@ -199,12 +207,14 @@ def main():
 
         sub = pd.DataFrame([x for x in rows if x["dataset"] == ds])
         bad = sub[sub.after_label_freeze]
-        log(f"\n[1] 라벨 공개연도 이후로 배정: {len(bad)}건")
+        log(f"\n[1] assigned later than the label release year: {len(bad)}")
         if len(bad):
             log(bad[["compound", "assigned_year"]].to_string(index=False))
 
         gapped = sub[(sub.gap.notna()) & (sub.gap >= BIG_GAP)]
-        log(f"\n[2] 느슨한 키로 찾은 최소 연도보다 {BIG_GAP}년 이상 늦게 배정: {len(gapped)}건")
+        log(
+            f"\n[2] assigned {BIG_GAP} or more years after the earliest year found under a loose key: {len(gapped)}"
+        )
         if len(gapped):
             g = gapped.sort_values("gap", ascending=False)
             log(
@@ -213,20 +223,24 @@ def main():
                 .to_string(index=False)
             )
             cross = g[(g.assigned_year >= CUTOFF) & (g.min_year_tight < CUTOFF)]
-            log(f"\n    이 중 절단선을 넘는 것(배정>=2010, 최소<2010): {len(cross)}건")
+            log(
+                f"\n    of those, crossing the cut-off (assigned>=2010, earliest<2010): {len(cross)}"
+            )
             if len(cross):
                 log(cross[["compound", "assigned_year", "min_year_tight"]].to_string(index=False))
 
         ho = sub[sub.in_heldout].sort_values("assigned_year", ascending=False)
-        log(f"\n[3] 검증군({CUTOFF}년 이후) {len(ho)}건 전체 - 육안 검수용")
-        log("    (오래된 약이 여기 있으면 매칭 오류다. 예: phenobarbital, vancomycin,")
-        log("     amantadine 같은 고전 약물)")
+        log(
+            f"\n[3] the whole held-out set ({CUTOFF} onwards), {len(ho)} compounds, for review by eye"
+        )
+        log("    (an old drug here is a matching error; phenobarbital, vancomycin and")
+        log("     amantadine are the kind of classic drug to look for)")
         log(ho[["compound", "assigned_year"]].to_string(index=False))
         log("")
 
     audit = pd.DataFrame(rows)
 
-    # 두 데이터셋 공통 화합물 연도 일치 여부
+    # do the years agree for compounds present in both datasets?
     a = audit[audit.dataset == "DILIrank"].copy()
     b = audit[audit.dataset == "DICTrank"].copy()
     a["k"] = a.compound.map(norm)
@@ -238,13 +252,13 @@ def main():
         .drop_duplicates("k")
     )
     log("=" * 70)
-    log(f"[4] 두 데이터셋 공통 화합물 {len(m)}개의 연도 일치 여부")
+    log(f"[4] year agreement for the {len(m)} compounds present in both datasets")
     dis = m[m.yr_dili != m.yr_dict]
-    log(f"    불일치: {len(dis)}건")
+    log(f"    disagreeing: {len(dis)}")
     if len(dis):
         log(dis.to_string(index=False))
 
-    # 절단선을 넘는 수정 후보만 따로 저장 (민감도 분석용)
+    # save the corrections that cross the cut-off on their own, for the sensitivity analysis
     fix = audit[
         (audit.min_year_tight.notna())
         & (audit.assigned_year >= CUTOFF)
@@ -255,18 +269,22 @@ def main():
     fix["suggested_year"] = fix["suggested_year"].astype(int)
     fix.to_csv(RES / "year_corrections.csv", index=False)
     log("=" * 70)
-    log(f"[5] 절단선을 넘는 수정 후보 {len(fix)}건 -> results/year_corrections.csv")
-    log("    이 화합물들은 배정연도상 검증군이지만 실제로는 학습군에 속한다.")
-    log("    민감도 분석: 이 연도를 적용해 시간분할을 다시 돌리고 결론이")
-    log("    유지되는지 확인할 것. 전부 육안 확인 후 적용하라.")
+    log(
+        f"[5] {len(fix)} correction candidates crossing the cut-off -> results/year_corrections.csv"
+    )
+    log(
+        "    By their assigned year these compounds are held-out, but they really belong to training."
+    )
+    log("    Sensitivity analysis: apply these years, re-run the time split and check the")
+    log("    conclusion holds. Review every one by eye before applying them.")
     if len(fix):
         log(fix.to_string(index=False))
 
-    # 승인연도를 어느 규칙으로 붙였는지 집계한다.
-    # 왜 필요한가 — 절단선이 승인연도로 정해지는데, 그 연도가 전부
-    # 정확한 성분명 일치로 붙은 것은 아니다. map_approval_year.py 가
-    # 완화 규칙(염 표기 제거·첫 단어·부분 문자열)으로 붙인 건이 섞여
-    # 있고, 그 사실이 문서 어디에도 없었다 (2026-10-23).
+    # count which rule attached each approval year.
+    # Why this matters - the cut-off is set by the approval year, and not every
+    # year was attached by an exact ingredient-name match. map_approval_year.py
+    # attaches some by relaxed rules (salt stripped, first word, substring) and
+    # nothing in the documents said so (2026-10-23).
     mt_rows = []
     for ds, path in (
         ("DILIrank", PROC / "dilirank2_with_year.csv"),
@@ -276,8 +294,8 @@ def main():
             continue
         df = pd.read_csv(path).dropna(subset=["approval_year"])
         if "year_match" not in df.columns:
-            # DICTrank 파이프라인은 같은 세 규칙을 쓰지만 어느 것이
-            # 걸렸는지 기록하지 않는다. 없는 것을 지어내지 않는다.
+            # The DICTrank pipeline uses the same three rules but does not record which
+            # one matched. Nothing is invented to fill that in.
             continue
         for mt, g in df.groupby("year_match"):
             yrs = g["approval_year"].astype(int)
@@ -296,12 +314,12 @@ def main():
         mt = pd.DataFrame(mt_rows).sort_values(["dataset", "n"], ascending=[True, False])
         mt.to_csv(RES / "year_match_types.csv", index=False)
         log("=" * 70)
-        log("[6] 승인연도 매칭 방식 -> results/year_match_types.csv")
+        log("[6] how the approval years were matched -> results/year_match_types.csv")
         log(mt.to_string(index=False))
 
     audit.to_csv(RES / "year_audit.csv", index=False)
     (RES / "year_audit_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'year_audit.csv'}")
+    log(f"\nsaved: {RES/'year_audit.csv'}")
     log(f"      {RES/'year_audit_summary.txt'}")
 
 

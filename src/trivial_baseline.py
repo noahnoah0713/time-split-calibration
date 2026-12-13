@@ -1,52 +1,56 @@
-"""자명한 기준선 — 학습 모델은 '상수 예측' 을 이기는가.
+"""Trivial baselines - does the fitted model beat a constant prediction?
 
-왜 이 절이 필요한가
-------------------
-이 논문은 AUROC 가 유지되는 동안 보정이 무너진다고 말한다. 그 주장을
-가장 강하게(그리고 가장 위험하게) 검증하는 방법은 하나다 —
-화학 구조를 전혀 쓰지 않는 예측기와 비교하는 것.
+Why this section exists
+-----------------------
+The paper says calibration breaks while AUROC holds. The strongest, and most
+dangerous, way to test that claim is to compare against a predictor that uses
+no chemical structure at all.
 
-상수 예측기는 모든 분자에 같은 확률을 낸다. 판별력이 정의상 없다
-(AUROC 는 의미가 없다). 그런데 보정 지표와 적정 채점규칙(Brier)에서는
-학습 모델을 이길 수 있다. 이기면 다음 두 문장이 동시에 참이 된다 —
+A constant predictor gives every compound the same probability. It has no
+discrimination by construction, so AUROC is meaningless for it. But it can
+still beat the fitted model on calibration measures and on a proper scoring
+rule (Brier). If it does, two sentences are true at once:
 
-    모델의 순위는 우연보다 낫다 (§5 순열검정이 유의)
-    모델의 확률은 구조를 안 보는 상수보다 못하다
+    the model's ranking is better than chance (the permutation test of §5)
+    the model's probabilities are worse than a constant that ignores structure
 
-이 대비가 '판별과 보정은 다른 것을 잰다' 의 가장 날카로운 형태다.
+That contrast is the sharpest form of 'discrimination and calibration measure
+different things'.
 
-이 절을 쓰지 않으면 심사자가 먼저 계산한다. 그 경우 "당신 모델은
-상수보다 못하다" 가 심사의견으로 등장하고 논문은 방어 위치에 선다.
-먼저 쓰면 같은 사실이 논지의 핵심 근거가 된다.
+If this section is left out, a referee computes it first, 'your model is worse
+than a constant' arrives as a review comment and the paper is on the defensive.
+Written first, the same fact becomes a central piece of the argument.
 
-비교 대상
---------
-  M   학습 모델 (XGBoost)
-  C0  상수 = 학습군 양성률        ← 실무에서 아무 모델 없이 쓰는 값
-  C1  상수 = 0.5                ← 가장 소박한 값
-  C2  상수 = 검증군 양성률         ← oracle. ECE 는 정의상 0 이다
-  무작위 분할에서도 같은 비교를 붙인다 — 대비가 시간분할에서만 나타나야
-  "시간 이동이 원인" 이라는 주장이 선다.
+What is compared
+----------------
+  M   the fitted model (XGBoost)
+  C0  constant = training positive rate   <- what practice uses with no model
+  C1  constant = 0.5                      <- the most naive value
+  C2  constant = held-out positive rate   <- oracle; its ECE is 0 by definition
+  The same comparison is run on a random split: the contrast has to appear
+  under the time split only for the shift to be the cause.
 
-읽는 법
-  적정 채점규칙(Brier)이 결정적이다. ECE 만으로는 "상수는 해상도가 0 이니
-  당연하다" 는 반론이 가능하지만, Brier 는 보정과 해상도를 함께 센다.
-  Brier 에서도 지면 그 반론이 막힌다.
-  Brier 기술점수(BSS) = 1 − Brier(모델)/Brier(C0). 음수면 학습이 아무
-  모델도 없는 것보다 해롭다는 뜻이다.
+How to read it
+  The proper scoring rule (Brier) decides. ECE alone invites the objection
+  that a constant has zero resolution and so is bound to look good; Brier
+  counts calibration and resolution together, and losing on Brier closes that
+  objection.
+  Brier skill score (BSS) = 1 - Brier(model)/Brier(C0). Negative means
+  fitting a model was worse than having none.
 
-주의
-  상수 예측기는 쓸모가 없다 — 해상도가 0 이라 어떤 분자를 고를지
-  알려주지 못한다. 이 절의 결론은 "상수를 쓰라" 가 아니라 "시간분할 아래
-  이 모델의 확률값은 신뢰할 수 없다" 이다. 순위(AUROC)와 확률을
-  분리해 쓰라는 처방으로 이어진다.
+Note
+  A constant predictor is useless - with zero resolution it cannot tell you
+  which compound to pick. The conclusion here is not 'use a constant' but
+  'under the time split this model's probabilities cannot be trusted', which
+  leads to the prescription of using the ranking and the probabilities
+  separately.
 
-사용법
-------
+Usage
+-----
     python src/trivial_baseline.py
 
-출력
-----
+Output
+------
     results/trivial_baseline.csv
     results/trivial_baseline_summary.txt
 """
@@ -99,7 +103,7 @@ def full(y, p):
 
 
 def boot_diff(y, p_m, p_c, fn, n_boot=N_BOOT, seed=S.SEED):
-    """모델 − 상수 의 차에 대한 95% 구간. 같은 재표집을 두 예측에 쓴다."""
+    """95% interval on model minus constant, with the same resample for both."""
     r = np.random.default_rng(seed)
     y = np.asarray(y)
     n = len(y)
@@ -127,7 +131,7 @@ def run(name, fn):
     rte, rtr = idx[: len(te)], idx[len(te) :]
 
     rows = []
-    for split, a, b in (("시간분할", tr, te), ("무작위분할", rtr, rte)):
+    for split, a, b in (("time split", tr, te), ("random split", rtr, rte)):
         m = S.make_model().fit(X[a], y[a])
         p_m = m.predict_proba(X[b])[:, 1]
         yb = y[b]
@@ -135,21 +139,30 @@ def run(name, fn):
         pi_te = float(yb.mean())
 
         cands = [
-            ("M. 학습 모델 (XGBoost)", p_m),
-            ("C0. 상수 = 학습군 양성률", np.full(len(yb), pi_tr)),
-            ("C1. 상수 = 0.5", np.full(len(yb), 0.5)),
-            ("C2. 상수 = 검증군 양성률 (oracle)", np.full(len(yb), pi_te)),
+            ("M. fitted model (XGBoost)", p_m),
+            ("C0. constant = training positive rate", np.full(len(yb), pi_tr)),
+            ("C1. constant = 0.5", np.full(len(yb), 0.5)),
+            ("C2. constant = held-out positive rate (oracle)", np.full(len(yb), pi_te)),
         ]
 
         log("=" * 112)
         log(
-            "%s / %s   학습 %d개(양성률 %.4f) / 검증 %d개(양성률 %.4f)"
+            "%s / %s   train %d (positive rate %.4f) / held-out %d (positive rate %.4f)"
             % (name, split, len(a), pi_tr, len(b), pi_te)
         )
         log("=" * 112)
         log(
             "%-32s %8s %8s %8s %8s %8s %8s %-22s"
-            % ("예측기", "AUROC", "ECE", "Brier", "신뢰도", "해상도", "BSS", "ΔBrier 대 M 95%CI")
+            % (
+                "predictor",
+                "AUROC",
+                "ECE",
+                "Brier",
+                "reliability",
+                "resolution",
+                "BSS",
+                "dBrier vs M 95%CI",
+            )
         )
         log("-" * 118)
 
@@ -195,11 +208,11 @@ def run(name, fn):
 
 
 def main():
-    log("자명한 기준선 — 학습 모델은 상수 예측을 이기는가")
-    log("시드 %d, 부트스트랩 %d회. 적합은 분할당 1회(결정적)." % (S.SEED, N_BOOT))
-    log("[주의] 상수 예측기는 해상도가 0 이라 **쓸모가 없다.** 이 절의 결론은")
-    log("       '상수를 쓰라' 가 아니라 '시간분할 아래 이 모델의 확률값은")
-    log("       신뢰할 수 없다' 이다.")
+    log("Trivial baselines - does the fitted model beat a constant prediction?")
+    log("seed %d, %d bootstrap resamples. One fit per split (deterministic)." % (S.SEED, N_BOOT))
+    log("[note] A constant predictor has zero resolution and is **useless**. The")
+    log("       conclusion here is not 'use a constant' but 'under the time split")
+    log("       this model's probabilities cannot be trusted'.")
     log("")
     rows = []
     for name, fn in S.DATASETS:
@@ -208,12 +221,13 @@ def main():
     out.to_csv(os.path.join(RES, "trivial_baseline.csv"), index=False, encoding="utf-8")
 
     log("=" * 112)
-    log("판정")
+    log("verdict")
     log("=" * 112)
-    log("[읽는 법] Brier 가 결정적이다. ECE 만으로는 '상수는 해상도가 0 이니")
-    log("          당연하다' 는 반론이 가능하지만 Brier 는 보정과 해상도를")
-    log("          함께 센다. **대비가 시간분할에서만 나타나야** 시간 이동이")
-    log("          원인이라는 주장이 선다 — 무작위분할 행을 반드시 함께 읽을 것.")
+    log("[how to read] Brier decides. ECE alone invites the objection that a")
+    log("              constant has zero resolution and is bound to look good,")
+    log("              but Brier counts both. **The contrast has to appear under")
+    log("              the time split only** for shift to be the cause - read the")
+    log("              random-split rows alongside them.")
     log("")
     for d in out.dataset.unique():
         log("  %s" % d)
@@ -224,18 +238,18 @@ def main():
                 i for i in g.index if not i.startswith("M.") and float(g.loc[i].brier) < m.brier
             ]
             log(
-                "    %-10s 모델 Brier %.4f / ECE %.4f / AUROC %.4f / BSS %+.4f"
+                "    %-10s model Brier %.4f / ECE %.4f / AUROC %.4f / BSS %+.4f"
                 % (sp, m.brier, m.ece, m.auroc, m.bss_vs_C0)
             )
             if lose:
                 log(
-                    "      → **모델보다 Brier 가 낮은(더 좋은) 상수 %d종**: %s"
+                    "      -> **%d constants with a lower (better) Brier than the model**: %s"
                     % (len(lose), ", ".join(i.split(". ")[0] for i in lose))
                 )
             else:
-                log("      → 모든 상수보다 모델의 Brier 가 낮다 (정상)")
+                log("      -> the model's Brier is below every constant (as expected)")
         log("")
-    log("저장: %s" % os.path.join(RES, "trivial_baseline.csv"))
+    log("saved: %s" % os.path.join(RES, "trivial_baseline.csv"))
     log("      %s" % os.path.join(RES, "trivial_baseline_summary.txt"))
     log.save(Path(RES) / "trivial_baseline_summary.txt")
 

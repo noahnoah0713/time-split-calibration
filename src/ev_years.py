@@ -1,22 +1,26 @@
-"""승인연도 후보 7건의 Drugs@FDA 근거를 뽑는다 (results/year_evidence.csv).
+"""Pull the Drugs@FDA evidence behind the seven approval-year candidates
+(results/year_evidence.csv).
 
-check_years.py 가 results/year_corrections.csv 에 "더 이른 승인 기록이 있다"
-고 표시한 화합물 7건이 있다. 그 7건을 육안으로 판정하려면 근거(어느 신청번호,
-어느 제품, 언제)가 필요하므로, 이 스크립트가 프로젝트 안의 Drugs@FDA 원자료
-(data/raw/drugsfda/{Products,Submissions,Applications}.txt) 만 써서 근거표를
-만든다. 외부 조회는 하지 않는다.
+check_years.py marks seven compounds in results/year_corrections.csv as having
+an earlier approval on record. Judging those seven by eye needs the evidence -
+which application, which product, when - so this script builds an evidence
+table from the Drugs@FDA source files already in the project
+(data/raw/drugsfda/{Products,Submissions,Applications}.txt). Nothing is
+fetched from outside.
 
-성분 매칭은 check_years.py 의 함수(norm, strip_salt, SALT_WORDS)를 그대로
-불러 쓴다. 제안 연도를 만든 규칙과 근거표를 만든 규칙이 달라지면 근거가
-근거가 아니게 되므로, 정의를 두 번 쓰지 않고 한 곳에서 가져온다. 규칙은
-"정규화한 성분명이 화합물명과 같거나, 염 표기를 떼면 같다" 이다. 그래서
-AMPHETAMINE 은 AMPHETAMINE SULFATE 에는 걸리지만 AMPHETAMINE ASPARTATE,
-AMPHETAMINE RESIN COMPLEX, METHAMPHETAMINE HYDROCHLORIDE 에는 걸리지 않는다.
+Ingredient matching imports check_years.py's own functions (norm, strip_salt,
+SALT_WORDS). If the rule that produced the suggested year and the rule that
+produced the evidence ever diverged, the evidence would stop being evidence,
+so the definition lives in one place. The rule is: the normalised ingredient
+name equals the compound name, or equals it once the salt is stripped. So
+AMPHETAMINE matches AMPHETAMINE SULFATE but not AMPHETAMINE ASPARTATE,
+AMPHETAMINE RESIN COMPLEX or METHAMPHETAMINE HYDROCHLORIDE.
 
-승인일은 신청번호별로 Submissions.txt 의 승인(AP) 기록 중 가장 이른 날짜다
-(check_years.py 와 동일). 표에는 이른 순으로 8건까지 싣고, 매칭된 신청번호
-전체 수는 따로 적는다. 한 신청번호에 제품이 여럿이면 제품번호가 가장 작은
-것의 제품명을 쓴다.
+The approval date of an application is the earliest approval (AP) record in
+Submissions.txt, as in check_years.py. The table carries up to eight rows per
+compound, earliest first, and the total number of matched applications
+separately. Where one application has several products, the product with the
+lowest product number names the row.
 
     python src/ev_years.py
 """
@@ -35,20 +39,20 @@ RES = ROOT / "results"
 N_SHOW = 8
 
 COLS = [
-    "데이터셋",
-    "화합물",
-    "현재배정",
-    "스크립트제안",
-    "근거_ApplNo",
-    "종류",
-    "제품명",
-    "성분표기",
-    "최초승인일",
-    "연도",
-    "신청자",
-    "전체매칭수",
-    "NDA최소연도",
-    "전체최소연도",
+    "dataset",
+    "compound",
+    "assigned_year",
+    "suggested_year",
+    "evidence_appl_no",
+    "appl_type",
+    "product",
+    "ingredient",
+    "first_approval_date",
+    "year",
+    "applicant",
+    "n_matches",
+    "nda_min_year",
+    "all_min_year",
 ]
 
 
@@ -80,7 +84,7 @@ def load_products():
 def main():
     corr = RES / "year_corrections.csv"
     if not corr.exists():
-        sys.exit("먼저 check_years.py 를 돌려 %s 를 만들어야 한다." % corr)
+        sys.exit("run check_years.py first to build %s." % corr)
     cands = pd.read_csv(corr)
     ex = load_products()
 
@@ -89,9 +93,9 @@ def main():
         n1, n2 = CY.norm(c["compound"]), CY.strip_salt(c["compound"])
         m = ex[(ex.k_full == n1) | (ex.k_salt == n2) | (ex.k_full == n2)]
         if not len(m):
-            print("%-10s %-28s 매칭 0건" % (c["dataset"], c["compound"]))
+            print("%-10s %-28s no match" % (c["dataset"], c["compound"]))
             continue
-        # 신청번호 단위로 접는다: 제품번호가 가장 작은 행을 대표로.
+        # fold to one row per application: the lowest product number represents it
         m = m.sort_values(["first_ap", "ApplNo", "ProductNo_i"])
         one = m.drop_duplicates("ApplNo", keep="first")
         n_all = len(one)
@@ -101,24 +105,24 @@ def main():
         for _, r in one.head(N_SHOW).iterrows():
             out.append(
                 {
-                    "데이터셋": c["dataset"],
-                    "화합물": c["compound"],
-                    "현재배정": c["assigned_year"],
-                    "스크립트제안": c["suggested_year"],
-                    "근거_ApplNo": r["ApplNo"],
-                    "종류": r["ApplType"] if isinstance(r["ApplType"], str) else "",
-                    "제품명": r["DrugName"],
-                    "성분표기": r["ing"],
-                    "최초승인일": r["first_ap"].strftime("%Y-%m-%d"),
-                    "연도": int(r["first_ap"].year),
-                    "신청자": r["SponsorName"] if isinstance(r["SponsorName"], str) else "",
-                    "전체매칭수": n_all,
-                    "NDA최소연도": y_nda,
-                    "전체최소연도": y_all,
+                    "dataset": c["dataset"],
+                    "compound": c["compound"],
+                    "assigned_year": c["assigned_year"],
+                    "suggested_year": c["suggested_year"],
+                    "evidence_appl_no": r["ApplNo"],
+                    "appl_type": r["ApplType"] if isinstance(r["ApplType"], str) else "",
+                    "product": r["DrugName"],
+                    "ingredient": r["ing"],
+                    "first_approval_date": r["first_ap"].strftime("%Y-%m-%d"),
+                    "year": int(r["first_ap"].year),
+                    "applicant": r["SponsorName"] if isinstance(r["SponsorName"], str) else "",
+                    "n_matches": n_all,
+                    "nda_min_year": y_nda,
+                    "all_min_year": y_all,
                 }
             )
         print(
-            "%-10s %-28s 배정 %s / 제안 %s | 매칭 %d건, 최소 NDA %s, 최소 전체 %s"
+            "%-10s %-28s assigned %s / suggested %s | %d matches, earliest NDA %s, earliest overall %s"
             % (
                 c["dataset"],
                 c["compound"],
@@ -134,7 +138,7 @@ def main():
     p = RES / "year_evidence.csv"
     df.to_csv(p, index=False, encoding="utf-8")
     print()
-    print("%s  (%d행)" % (p, len(df)))
+    print("%s  (%d rows)" % (p, len(df)))
 
 
 if __name__ == "__main__":

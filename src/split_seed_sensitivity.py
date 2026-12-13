@@ -1,29 +1,31 @@
 """
-[보완 7] 분할 배정 시드 민감도 — 무작위 CV 와 스캐폴드 CV
+[supplementary 7] Sensitivity to the split-assignment seed - random CV and
+scaffold CV.
 
-문제:
-  seed_sensitivity.py 는 '모델 학습 시드' 10종만 바꾼다. 분할을 만드는
-  쪽의 임의성은 검증되지 않았다.
-    - baseline_cv.py 의 random_cv 는 StratifiedKFold(random_state=SEED) 로
-      시드 하나만 쓴다.
-    - scaffold_folds() 는 시드가 아예 없다. 스캐폴드 그룹을 크기순으로
-      정렬해 가장 작은 fold 에 차례로 넣는 결정론적 그리디 배정이다.
-      즉 '스캐폴드 CV 의 ECE 가 무작위 CV 와 비슷하다' 는 §4 결론이
-      이 한 가지 배정 방식에만 근거한다.
+The problem:
+  seed_sensitivity.py varies only the ten model-training seeds. The
+  randomness on the splitting side was never checked.
+    - random_cv in baseline_cv.py uses one seed,
+      StratifiedKFold(random_state=SEED).
+    - scaffold_folds() has no seed at all. It is a deterministic greedy
+      assignment: sort the scaffold groups by size and drop each into the
+      smallest fold. So the §4 conclusion that scaffold CV gives an ECE close
+      to random CV rests on that single assignment.
 
-이 스크립트:
-  A) random_cv 를 시드 10종으로 반복
-  B) scaffold_cv 를 두 가지 방식으로 반복
-       B1 결정론적 그리디 (현재 방식, 참고용 1회)
-       B2 무작위 배정: 스캐폴드 그룹 순서를 섞은 뒤 같은 그리디 —
-          시드 10종. 그룹 단위 분리는 유지되므로 스캐폴드 CV 의 성질은
-          그대로고, 배정의 임의성만 검증한다.
-  각 조건에서 AUROC 와 ECE 를 낸다. 모델 시드는 42 로 고정한다.
+This script:
+  A) repeats random_cv over ten seeds
+  B) repeats scaffold_cv two ways
+       B1 deterministic greedy (the current method, once, for reference)
+       B2 randomised assignment: shuffle the scaffold group order and run the
+          same greedy, over ten seeds. Group-level separation is preserved,
+          so scaffold CV keeps its character and only the arbitrariness of
+          the assignment is tested.
+  AUROC and ECE are reported for each condition. The model seed is fixed at 42.
 
-사용법:
+Usage:
     python src/split_seed_sensitivity.py [--seeds N]
 
-출력:
+Output:
     results/split_seed_sensitivity.csv
     results/split_seed_sensitivity_summary.txt
 """
@@ -58,7 +60,7 @@ def scaffold_of(smi):
 
 
 def scaffold_folds(smiles_list, n_folds=N_FOLDS, seed=None):
-    """seed=None 이면 baseline_cv.py 와 동일한 결정론적 그리디."""
+    """With seed=None this is the deterministic greedy of baseline_cv.py."""
     groups = defaultdict(list)
     for i, smi in enumerate(smiles_list):
         groups[scaffold_of(smi)].append(i)
@@ -68,7 +70,7 @@ def scaffold_folds(smiles_list, n_folds=N_FOLDS, seed=None):
     else:
         r = np.random.default_rng(seed)
         r.shuffle(vals)
-        ordered = vals  # 크기 정렬 없이 무작위 순서
+        ordered = vals  # random order, no sorting by size
     folds = [[] for _ in range(n_folds)]
     for grp in ordered:
         folds.sort(key=len)
@@ -119,17 +121,17 @@ def run(name, path, n_seeds):
 
     log("=" * 86)
     log(
-        f"{name}   n={len(df)}   고유 스캐폴드 {n_uniq} (단독 출현 {single}, "
+        f"{name}   n={len(df)}   distinct scaffolds {n_uniq} ({single} seen once, "
         f"{single/n_uniq:.1%})"
     )
     log("=" * 86)
 
     rows = []
 
-    log(f"\n[A] 무작위 CV — StratifiedKFold 시드 {len(seeds)}종")
+    log(f"\n[A] random CV - StratifiedKFold over {len(seeds)} seeds")
     log(
-        f"    {'시드':>6s} {'AUROC(oof)':>11s} {'ECE(oof)':>10s} "
-        f"{'AUROC fold평균±SD':>20s} {'ECE fold평균±SD':>20s}"
+        f"    {'seed':>6s} {'AUROC(oof)':>11s} {'ECE(oof)':>10s} "
+        f"{'AUROC fold mean+-SD':>20s} {'ECE fold mean+-SD':>20s}"
     )
     for sd in seeds:
         skf = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=sd)
@@ -144,7 +146,7 @@ def run(name, path, n_seeds):
             f"{r['ece_fold_mean']:11.4f}±{r['ece_fold_sd']:.4f}"
         )
 
-    log("\n[B1] 스캐폴드 CV — 결정론적 그리디 (baseline_cv.py 현재 방식)")
+    log("\n[B1] scaffold CV - deterministic greedy (the current baseline_cv.py)")
     r = eval_folds(X, y, scaffold_folds(smi))
     if r:
         rows.append(dict(dataset=name, split="scaffold_cv_greedy", seed=np.nan, **r))
@@ -154,10 +156,10 @@ def run(name, path, n_seeds):
             f"ECE fold {r['ece_fold_mean']:.4f}±{r['ece_fold_sd']:.4f}"
         )
 
-    log(f"\n[B2] 스캐폴드 CV — 그룹 순서 무작위화, 시드 {len(seeds)}종")
+    log(f"\n[B2] scaffold CV - group order randomised, {len(seeds)} seeds")
     log(
-        f"    {'시드':>6s} {'AUROC(oof)':>11s} {'ECE(oof)':>10s} "
-        f"{'AUROC fold평균±SD':>20s} {'ECE fold평균±SD':>20s}"
+        f"    {'seed':>6s} {'AUROC(oof)':>11s} {'ECE(oof)':>10s} "
+        f"{'AUROC fold mean+-SD':>20s} {'ECE fold mean+-SD':>20s}"
     )
     for sd in seeds:
         r = eval_folds(X, y, scaffold_folds(smi, seed=sd))
@@ -171,16 +173,16 @@ def run(name, path, n_seeds):
         )
 
     out = pd.DataFrame(rows)
-    log(f"\n[요약] {name}")
+    log(f"\n[summary] {name}")
     for sp in ["random_cv", "scaffold_cv_greedy", "scaffold_cv_random"]:
         s = out[out.split == sp]
         if not len(s):
             continue
         log(
             f"    {sp:20s} AUROC {s.auroc_oof.mean():.4f} "
-            f"(범위 {s.auroc_oof.min():.4f}-{s.auroc_oof.max():.4f})  "
+            f"(range {s.auroc_oof.min():.4f}-{s.auroc_oof.max():.4f})  "
             f"ECE {s.ece_oof.mean():.4f} "
-            f"(범위 {s.ece_oof.min():.4f}-{s.ece_oof.max():.4f})"
+            f"(range {s.ece_oof.min():.4f}-{s.ece_oof.max():.4f})"
         )
     log("")
     return out
@@ -190,26 +192,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seeds", type=int, default=len(SEEDS))
     a = ap.parse_args()
-    log("분할 배정 시드 민감도 — 무작위 CV / 스캐폴드 CV")
-    log(f"모델 시드는 {S.SEED} 로 고정, {N_FOLDS}-fold\n")
+    log("Sensitivity to the split-assignment seed - random CV / scaffold CV")
+    log(f"model seed fixed at {S.SEED}, {N_FOLDS}-fold\n")
     out = []
     for nm, fn in S.DATASETS:
         p = PROC / fn
         if p.exists():
             out.append(run(nm, p, a.seeds))
     if not out:
-        log("데이터 없음")
+        log("no data")
         return
     df = pd.concat(out, ignore_index=True)
     df.to_csv(RES / "split_seed_sensitivity.csv", index=False)
     log("=" * 86)
-    log("판정")
+    log("verdict")
     log("=" * 86)
-    log("§4 결론은 '스캐폴드 CV 의 ECE 가 무작위 CV 와 비슷하고, 둘 다")
-    log("시간분할보다 훨씬 낮다' 는 것이다. 아래 두 조건이 필요하다:")
-    log("  (1) 무작위 CV ECE 가 시드에 따라 크게 흔들리지 않아야 한다")
-    log("  (2) 스캐폴드 CV ECE 가 배정 방식(그리디 vs 무작위)에 따라")
-    log("      크게 흔들리지 않아야 한다")
+    log("The §4 conclusion is that scaffold CV gives an ECE close to random CV and")
+    log("that both sit far below the time split. Two things have to hold:")
+    log("  (1) random CV ECE must not move much with the seed")
+    log("  (2) scaffold CV ECE must not move much with the assignment method")
+    log("      (greedy against randomised)")
     log("")
     for ds in df.dataset.unique():
         s = df[df.dataset == ds]
@@ -218,21 +220,21 @@ def main():
         sr = s[s.split == "scaffold_cv_random"].ece_oof
         log(f"{ds}")
         log(
-            f"  무작위 CV ECE          {rc.mean():.4f} "
-            f"(범위 {rc.min():.4f}-{rc.max():.4f}, 폭 {rc.max()-rc.min():.4f})"
+            f"  random CV ECE            {rc.mean():.4f} "
+            f"(range {rc.min():.4f}-{rc.max():.4f}, spread {rc.max()-rc.min():.4f})"
         )
         if len(sg):
-            log(f"  스캐폴드 CV ECE 그리디   {sg.iloc[0]:.4f}")
+            log(f"  scaffold CV ECE greedy     {sg.iloc[0]:.4f}")
         log(
-            f"  스캐폴드 CV ECE 무작위배정 {sr.mean():.4f} "
-            f"(범위 {sr.min():.4f}-{sr.max():.4f}, 폭 {sr.max()-sr.min():.4f})"
+            f"  scaffold CV ECE randomised {sr.mean():.4f} "
+            f"(range {sr.min():.4f}-{sr.max():.4f}, spread {sr.max()-sr.min():.4f})"
         )
-        log(f"  => 두 분할의 ECE 차이 {abs(sr.mean()-rc.mean()):.4f}")
+        log(f"  => difference in ECE between the two splits {abs(sr.mean()-rc.mean()):.4f}")
         log("")
-    log("이 차이가 시간분할 ECE(DILIrank 0.4384 / DICTrank 0.2702) 와의")
-    log("간격보다 훨씬 작으면 §4 결론이 배정 방식에 의존하지 않는다.")
+    log("If that difference is far smaller than the gap to the time-split ECE")
+    log("(DILIrank 0.4384 / DICTrank 0.2702), the §4 conclusion does not depend on the assignment.")
     log.save(RES / "split_seed_sensitivity_summary.txt")
-    print(f"\n저장: {RES/'split_seed_sensitivity.csv'}")
+    print(f"\nsaved: {RES/'split_seed_sensitivity.csv'}")
     print(f"      {RES/'split_seed_sensitivity_summary.txt'}")
 
 

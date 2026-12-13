@@ -1,12 +1,12 @@
-# FDA 원자료 (42MB) — 공개 배포 대신 받는 방법을 문서로 제공한다
+# FDA raw data (42MB) - the way to obtain it is documented instead of redistributing it
 data/raw/
 
-# 작업 중 백업 — 저장소에 올릴 내용이 아니다.
-# 다만 _backup/precision_20261020/ 은 예외다 (68KB, 6개 파일).
-# record_precision_fix.py 가 그 스냅샷과 현재 결과를 비교해
-# results/precision_fix_20261020.csv 를 만들고, 보고서 §10.5 가
-# 그 파일을 읽는다. 빼면 받은 사람이 rerun_all.sh 를 돌릴 때
-# 그 지점에서 멈춘다 (2026-10-22 확인). 재현 자료의 일부다.
+# Work-in-progress backups - not for the repository.
+# _backup/precision_20261020/ is the exception (68KB, 6 files).
+# record_precision_fix.py compares that snapshot against the current results to build
+# results/precision_fix_20261020.csv, and §10.5 of the report reads
+# that file. Without it, whoever receives the repository stops at that point when
+# running rerun_all.sh (confirmed 2026-10-22). It is part of the reproduction material.
 _backup/*
 !_backup/precision_20261020/
 src_backup/
@@ -14,12 +14,12 @@ results/_stale_prefilter/
 results/_superseded/
 manuscript/_superseded/
 
-# 실행 중 생기는 임시 파일
+# Temporary files created during a run
 results/sweep_run.log
 results/prevalence_sweep_progress.txt
 results/diag.txt
 
-# 파이썬
+# Python
 __pycache__/
 *.pyc
 .ipynb_checkpoints/
@@ -28,24 +28,16 @@ __pycache__/
 .DS_Store
 
 # =====================================================================
-# 공개 저장소에서 제외 — 구판 문서와 작업 흔적
-# 같은 내용의 오래된 보고서가 함께 올라가면 논문과 어긋나는 수치가 섞여
-# 올라간다. 아래 파일은 모두 로컬에만 남긴다 (삭제하지 않는다).
+# Excluded from the public repository - superseded documents and working traces
+# An old report with the same content going up alongside would mix in numbers that
+# disagree with the paper. The files below stay local only (they are not deleted).
 # =====================================================================
 
-# 옛 보고서 (현행은 실험결과_논문용_20261002.md 하나뿐)
+# Old reports (the current one is the single RESULTS_REPORT.md)
 /REPORT.md
 /report_paper_20260929.md
-/실험결과_보고서_20260921.md
-/실험결과_최종보고서_20260921.md
-/실험결과_최종보고서_20260922.md
-/실험결과_최종보고서_20260923.md
-/실험결과_최종보고서_20260923_이전판.md
-/보고서_검증_20261004.md
-/보고서_정정내역_20261004.md
-/참고문헌_정리_20260921.md
 
-# rerun_all.sh 로 대체된 옛 실행 스크립트
+# Old run scripts superseded by rerun_all.sh
 /run_all.sh
 /run_everything.sh
 /run_final2.sh
@@ -57,56 +49,73 @@ __pycache__/
 /progress.sh
 /RUN_ORDER.txt
 
-# results/ 의 옛 사본
+# Old copies of results/
 /audit_pack/
 
-# 원고 작업 중 단편 (최종본은 manuscript/ 에 있다)
-/Results_Discussion_복붙용.txt
-/Results_v2_복붙용.txt
+# Fragments from the manuscript work (the final version is in manuscript/)
 /results_body_v2.tex
 /results_tables_v2.tex
 /discussion_body_v1.tex
 /review_sheet_20260929.xlsx
-/투고전_육안검수표_20260929.xlsx
 
-# 내부 작업 메모
-/manuscript/00_원고_현황.md
-/manuscript/01_실행계획.md
-/manuscript/02_참고문헌_목록.md
+# Internal working notes
 
-# 2026-10-22: 한글 이름 파일 정리.
-#   참고문헌_목록_20261002.txt 는 루트 REFS.txt 와 **내용이 같다**.
-#   manuscript/02_참고문헌_목록.md 는 LaTeX 주석에서만 언급되는
-#   작업 메모이고 코드가 읽지 않는다. 둘 다 공개에서 뺀다.
-#   남는 한글 이름은 생성 보고서 하나뿐이고 그건 재현의 증거라
-#   뺄 수 없다 (make_report·verify9·verify10 이 읽는다).
-/참고문헌_목록_20261002.txt
+# 2026-10-22: tidying the non-English file names.
+#   The references list dated 20261002 has the **same content** as REFS.txt in the root.
+#   manuscript/02_... is a working note mentioned only in a LaTeX comment
+#   and no code reads it. Both are excluded from the public repository.
+#   The only non-English name that remains is the generated report, and that is evidence
+#   of the reproduction so it cannot be excluded (make_report, verify9 and verify10 read it).
 /manuscript/_methods_v2_notes.md
 
-# src 안의 백업·캐시
+# Backups and caches inside src
 src/_backup_*/
 *.bak
 
-# 옛 실행기(run_everything.sh 등)가 남긴 실행 표식과 단계별 로그.
-# 현행 rerun_all.sh 는 results/rerun_all_log.txt 하나만 쓴다.
+# Run markers and per-stage logs left by the old runner (run_everything.sh and the like).
+# The current rerun_all.sh writes only results/rerun_all_log.txt.
 results/.rerun_done/
 results/logs/
 results/*_run.log
 
-# results/ 사본 (rerun_all.sh 전에 떠 두는 백업)
-# 2026-10-22: results_백업_* 가 패턴에 없어 3.6MB 짜리 구판 결과가
-#   그대로 올라갈 뻔했다. 같은 이름의 결과 파일이 두 벌 올라가면
-#   심사자가 어느 쪽이 논문 값인지 알 수 없다.
-/results_논문값*/
-/results_backup*/
-/results_백업*/
+# A captured stdout log of tiebreak_averaged.py from an earlier run. Nothing produces or
+# reads it now - the script writes results/tiebreak_averaged.csv and a progress file - and
+# it is the last tracked file still holding pre-translation text.
+results/tiebreak_averaged_log.txt
 
-# 2026-10-22 공개 범위 — 재현에 필요한 것만 올린다.
-#   논문 원고와 참고문헌은 재현과 무관하다 (게재 후 추가).
-#   redo_*.sh 는 일회성 복구 스크립트다. 입구는 rerun_all.sh 하나다.
-#   순수 실행 로그는 증거가 아니라 작업 흔적이다 — 빼도 verify9 의
-#   근거 불명이 0 으로 유지되는 것을 확인했다. 수치의 근거가 되는
-#   *_summary.txt 는 남긴다.
+# Working logs from the English translation pass (the whole-tree rerun and the per-stage
+# checks). A plain run log is a working trace rather than evidence, and these hold the
+# pre-translation text the checks were looking for.
+results/*_english*.log
+
+# Not part of the paper, so they are kept out of the repository.
+#   _backup/              snapshots of results/ taken before a rerun
+#   figures/deck/         figures drawn for a talk, not for the manuscript
+#   src/figs/fonts/       Helvetica Neue faces split out of a macOS font
+#                         collection. The typeface is proprietary, so the files
+#                         are not redistributable; figkit.py falls back to the
+#                         system font directories when they are absent.
+#   src/figs/probs_cache.pkl  a pickled cache of held-out predictions, rebuilt
+#                         by the figure scripts on demand
+_backup/
+figures/deck/
+src/figs/fonts/
+src/figs/probs_cache.pkl
+
+# Copies of results/ (the backup taken before rerun_all.sh)
+# 2026-10-22: the pattern missed the dated results backup and a 3.6MB superseded set of
+#   results nearly went up. With two sets of result files of the same name uploaded,
+#   a referee cannot tell which one holds the paper's values.
+/results_backup*/
+/results_paper*/
+/results_bak*/
+
+# 2026-10-22 public scope - only what the reproduction needs goes up.
+#   The manuscript and the references are unrelated to the reproduction (added after publication).
+#   redo_*.sh are one-off recovery scripts. The single entry point is rerun_all.sh.
+#   A plain run log is a working trace rather than evidence - removing them was confirmed to keep
+#   verify9's unaccounted count at 0. The *_summary.txt files, which are the evidence
+#   behind the numbers, are kept.
 /manuscript/
 /REFS.txt
 /RELEASE_CHECKLIST.md
@@ -133,8 +142,8 @@ results/*_run.log
 /results/.!*!*
 /results/.!*!*
 
-# 순열 검정 재개 캐시. 로컬에서는 중단 재개에 쓰지만 저장소에 넣으면
-# 새로 클론한 사람의 rerun_all.sh 가 귀무분포를 다시 계산하지 않고
-# 캐시를 읽어 0.0분에 끝난다. 재현이 아니게 된다.
+# Resume caches for the permutation tests. Locally they are used to resume an interrupted run,
+# but in the repository a freshly cloned rerun_all.sh would read the cache instead of
+# recomputing the null distribution and finish in 0.0 minutes. That is not a reproduction.
 /results/*_partial_*.csv
 /results/*_partial_*.meta.json

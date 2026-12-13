@@ -1,50 +1,52 @@
 """
-Brier score의 Murphy 분해 (reliability - resolution + uncertainty)
+Murphy decomposition of the Brier score (reliability - resolution + uncertainty).
 
-목적:
-    "보정 붕괴가 판별력 저하보다 크다"는 주장(§4)을 수사적 표현
-    ("9% 대 39%, 4배 이상")이 아니라 Brier score의 표준 분해식으로
-    정량화한다.
+Purpose:
+    Put the claim of §4, that the calibration collapse is larger than the
+    loss of discrimination, on the standard decomposition rather than on a
+    rhetorical figure ("9% against 39%, more than fourfold").
 
         BS = reliability - resolution + uncertainty
 
-    - uncertainty : 검증군 자체의 클래스 불확실성 (모델과 무관, obar*(1-obar))
-    - resolution  : 모델이 서로 다른 사례를 얼마나 구별해내는가 (높을수록 좋음,
-                    판별력에 대응하는 항)
-    - reliability : 예측확률이 실제 관측빈도와 얼마나 일치하는가 (낮을수록
-                    좋음, 보정에 대응하는 항)
+    - uncertainty : the class uncertainty of the held-out set itself,
+                    obar*(1-obar); nothing to do with the model
+    - resolution  : how well the model separates different cases (higher is
+                    better; the term that corresponds to discrimination)
+    - reliability : how closely the predicted probabilities match the observed
+                    frequencies (lower is better; the calibration term)
 
-    시간분할과 무작위 분할 사이 Brier 변화(ΔBS)를 reliability 변화분과
-    resolution 변화분으로 쪼개서, "판별력 저하 때문에 늘어난 오차"와
-    "보정 붕괴 때문에 늘어난 오차"의 기여도를 각각 %로 제시한다.
+    The change in Brier between the time split and a random split (dBS) is
+    split into the change in reliability and the change in resolution, and
+    each is reported as a share of the loss.
 
-사용법:
+Usage:
     python src/brier_decomposition.py
 
-출력:
+Output:
     results/brier_decomposition.csv
     results/brier_decomposition_summary.txt
 
-주의:
-    다른 스크립트(robustness.py 등)와 동일하게 ECFP4+desc / XGBoost
-    조합을 사용한다.
+Note:
+    The ECFP4+desc / XGBoost combination is used, as in the other scripts
+    (robustness.py and so on).
 
-    무작위 기준을 두 가지 방식으로 계산한다.
+    The random baseline is computed two ways.
 
-      (A) 분할별 평균  [주 분석]
-          N_REPEATS회 각각에 대해 시간분할과 동일한 검증군 크기로
-          분해한 뒤 항별로 평균낸다. reliability는 표본이 작을수록
-          잡음 때문에 위로 치우치므로, 양쪽을 같은 표본 크기에서
-          재야 비교가 공정하다.
+      (A) averaged per split  [the main analysis]
+          Each of the N_REPEATS draws is decomposed at the same held-out size
+          as the time split, and the terms are averaged. Reliability is
+          biased upward by noise at small sample sizes, so a fair comparison
+          measures both sides at the same size.
 
-      (B) 풀링        [민감도]
-          N_REPEATS회를 전부 합쳐 한 번에 구간화한다. 무작위 쪽만
-          N_REPEATS배 많은 표본을 쓰게 되어 그쪽 reliability가
-          낮아지고, 결과적으로 보정 기여율이 과대평가된다.
+      (B) pooled              [sensitivity]
+          All N_REPEATS draws are binned together. Only the random side then
+          uses N_REPEATS times as many points, which lowers its reliability
+          and overstates the calibration share.
 
-    보정 기여율에는 검증군 부트스트랩(N_BOOT회)으로 95% 구간을 붙인다.
-    이 구간은 검증군 표집 변동만 반영하고 무작위 기준의 변동은 고정으로
-    둔다. 무작위 쪽 변동은 분할 간 SD로 따로 보고한다.
+    The calibration share carries a 95% interval from bootstrapping the
+    held-out set (N_BOOT draws). That interval covers held-out sampling only
+    and holds the random baseline fixed; the variation on the random side is
+    reported separately as the standard deviation across splits.
 """
 
 import warnings
@@ -66,8 +68,8 @@ RES.mkdir(exist_ok=True)
 
 SEED, CUTOFF = 42, 2010
 N_BINS = 10
-N_REPEATS = 20  # 무작위 분할 반복 횟수 (temporal_split.py와 동일)
-N_BOOT = 2000  # 기여율 신뢰구간용 부트스트랩 반복
+N_REPEATS = 20  # random split repeats (as in temporal_split.py)
+N_BOOT = 2000  # bootstrap repeats for the interval on the share
 
 log_lines = []
 
@@ -77,7 +79,7 @@ def log(m=""):
     log_lines.append(str(m))
 
 
-# ------------------------------------------------------------- 공통
+# ------------------------------------------------------------- shared
 def featurize(smiles):
     fps, desc = [], []
     for s in smiles:
@@ -118,7 +120,7 @@ def load(path):
 
 
 def bin_table(y, p, n_bins=N_BINS):
-    """(f_k, o_k, n_k) 리스트 반환."""
+    """Return a list of (f_k, o_k, n_k)."""
     edges = np.linspace(0, 1, n_bins + 1)
     rows = []
     for i in range(n_bins):
@@ -157,7 +159,7 @@ def get_temporal_probs(df):
 
 
 def get_random_splits(df, n_test):
-    """무작위 분할 N_REPEATS회. 각 회차의 (y, p)를 리스트로 반환."""
+    """N_REPEATS random splits, returning (y, p) for each."""
     X = featurize(df["smiles"].tolist())
     y = df["y"].values
     out = []
@@ -172,9 +174,9 @@ def get_random_splits(df, n_test):
 
 
 def shares(rel_r, res_r, rel_t, res_t):
-    """보정/판별력 기여율(%). 분모가 0 이하이면 (nan, nan)."""
-    d_rel = rel_t - rel_r  # 보정 악화분
-    d_res = res_r - res_t  # 판별력 저하분
+    """Calibration and discrimination shares (%). (nan, nan) if the denominator is <= 0."""
+    d_rel = rel_t - rel_r  # the worsening in calibration
+    d_res = res_r - res_t  # the loss of discrimination
     tot = d_rel + d_res
     if tot <= 0:
         return np.nan, np.nan, d_res, d_rel
@@ -182,12 +184,12 @@ def shares(rel_r, res_r, rel_t, res_t):
 
 
 def boot_share_ci(y_t, p_t, rel_r, res_r, n_boot=N_BOOT, seed=SEED):
-    """검증군을 부트스트랩해 보정 기여율의 95% 구간을 구한다.
+    """Bootstrap the held-out set for a 95% interval on the calibration share.
 
-    주의: 무작위 기준(rel_r, res_r)은 고정한다. 따라서 이 구간은 검증군
-    표집에서 오는 불확실성만 담고, 무작위 분할 선택에서 오는 불확실성은
-    담지 않는다. 후자는 분할 간 SD로 따로 보고한다. 논문에 쓸 때 이
-    범위를 그대로 밝힐 것.
+    Note: the random baseline (rel_r, res_r) is held fixed, so this interval
+    carries only the uncertainty of held-out sampling, not the uncertainty in
+    the choice of random split. The latter is reported separately as the
+    standard deviation across splits. State that range as it is in the paper.
     """
     rng = np.random.default_rng(seed)
     n = len(y_t)
@@ -206,7 +208,7 @@ def boot_share_ci(y_t, p_t, rel_r, res_r, n_boot=N_BOOT, seed=SEED):
 
 def run_dataset(name, path):
     if not path.exists():
-        log(f"  {name} 건너뜀: {path} 없음")
+        log(f"  {name} skipped: {path} missing")
         return None
 
     df = load(path)
@@ -216,7 +218,7 @@ def run_dataset(name, path):
 
     dt = murphy_decomposition(bin_table(y_t, p_t))
 
-    # (A) 분할별 평균 - 주 분석
+    # (A) averaged per split - the main analysis
     per = [murphy_decomposition(bin_table(yy, pp)) for yy, pp in splits]
     dr_mean = {
         k: float(np.mean([d[k] for d in per]))
@@ -225,7 +227,7 @@ def run_dataset(name, path):
     rel_sd = float(np.std([d["reliability"] for d in per], ddof=1))
     res_sd = float(np.std([d["resolution"] for d in per], ddof=1))
 
-    # (B) 풀링 - 민감도
+    # (B) pooled - sensitivity
     y_pool = np.concatenate([yy for yy, _ in splits])
     p_pool = np.concatenate([pp for _, pp in splits])
     dr_pool = murphy_decomposition(bin_table(y_pool, p_pool))
@@ -239,33 +241,35 @@ def run_dataset(name, path):
 
     lo, hi, n_ok, over100 = boot_share_ci(y_t, p_t, dr_mean["reliability"], dr_mean["resolution"])
 
-    log(f"\n{'='*72}\n{name}   (검증군 n={n_test})\n{'='*72}")
-    log(f"{'':14s}{'무작위 분할별 평균':>20s}{'시간분할':>14s}{'차이':>12s}")
+    log(f"\n{'='*72}\n{name}   (held-out n={n_test})\n{'='*72}")
+    log(f"{'':14s}{'random, split mean':>20s}{'time split':>14s}{'difference':>12s}")
     for k, label in [
         ("uncertainty", "uncertainty"),
-        ("resolution", "resolution (판별력, 높을수록 좋음)"),
-        ("reliability", "reliability (보정, 낮을수록 좋음)"),
-        ("brier_approx", "Brier (근사)"),
+        ("resolution", "resolution (discrimination, higher is better)"),
+        ("reliability", "reliability (calibration, lower is better)"),
+        ("brier_approx", "Brier (approx)"),
     ]:
         log(f"  {label:34s} {dr_mean[k]:>10.4f} {dt[k]:>14.4f} {dt[k]-dr_mean[k]:>+12.4f}")
-    log(f"  (무작위 분할 간 SD: reliability {rel_sd:.4f}, resolution {res_sd:.4f})")
+    log(f"  (SD across random splits: reliability {rel_sd:.4f}, resolution {res_sd:.4f})")
 
-    log("\n  [A] 주 분석 - 분할별 평균 기준")
-    ci = f"[95% CI {lo:.1f}-{hi:.1f}]" if np.isfinite(lo) else "[CI 계산 불가]"
-    log(f"      보정(reliability) 기여   {pct_rel_A:.1f}%  {ci}")
-    log(f"      판별력(resolution) 기여  {pct_res_A:.1f}%")
+    log("\n  [A] main analysis - against the mean over splits")
+    ci = f"[95% CI {lo:.1f}-{hi:.1f}]" if np.isfinite(lo) else "[no CI]"
+    log(f"      reliability share    {pct_rel_A:.1f}%  {ci}")
+    log(f"      resolution share     {pct_res_A:.1f}%")
     if np.isfinite(over100) and over100 > 0:
         log(
-            f"      (부트스트랩 표본의 {over100:.1%}에서 기여율이 100%를 넘는다. "
-            f"판별력이 오히려 개선된 재표본이며, 구간 상한이 100%를 넘는 이유다.)"
+            f"      (the share exceeds 100% in {over100:.1%} of the bootstrap draws - "
+            f"resamples where discrimination actually improved, which is why the upper bound passes 100%.)"
         )
     if d_res_A > 0:
-        log(f"      보정/판별력 비율          {d_rel_A/d_res_A:.2f}배")
+        log(f"      calibration/discrimination ratio {d_rel_A/d_res_A:.2f}")
 
-    log(f"\n  [B] 민감도 - 풀링 {N_REPEATS}회 기준 (무작위 쪽만 표본 {N_REPEATS}배)")
+    log(
+        f"\n  [B] sensitivity - pooled over {N_REPEATS} draws (the random side has {N_REPEATS}x the points)"
+    )
     log(f"      reliability {dr_pool['reliability']:.4f}  resolution {dr_pool['resolution']:.4f}")
-    log(f"      보정 기여   {pct_rel_B:.1f}%   판별력 기여 {pct_res_B:.1f}%")
-    log(f"      -> 풀링은 보정 기여율을 {pct_rel_B-pct_rel_A:+.1f}%p 만큼 높게 보고한다")
+    log(f"      calibration {pct_rel_B:.1f}%   discrimination {pct_res_B:.1f}%")
+    log(f"      -> pooling reports the calibration share {pct_rel_B-pct_rel_A:+.1f} pp higher")
 
     return {
         "dataset": name,
@@ -275,7 +279,7 @@ def run_dataset(name, path):
         "resolution_temporal": dt["resolution"],
         "reliability_temporal": dt["reliability"],
         "brier_temporal": dt["brier_approx"],
-        # (A) 주 분석
+        # (A) the main analysis
         "resolution_random_mean": dr_mean["resolution"],
         "reliability_random_mean": dr_mean["reliability"],
         "brier_random_mean": dr_mean["brier_approx"],
@@ -289,7 +293,7 @@ def run_dataset(name, path):
         "pct_reliability_A_hi": hi,
         "n_boot_ok": n_ok,
         "frac_boot_over_100": over100,
-        # (B) 민감도
+        # (B) sensitivity
         "resolution_random_pooled": dr_pool["resolution"],
         "reliability_random_pooled": dr_pool["reliability"],
         "brier_random_pooled": dr_pool["brier_approx"],
@@ -299,8 +303,12 @@ def run_dataset(name, path):
 
 
 def main():
-    log("Brier score Murphy 분해: 판별력 저하 vs 보정 악화 기여도")
-    log(f"주 분석 = 무작위 분할별 평균 (양쪽 동일 표본 크기), 민감도 = 풀링 {N_REPEATS}회\n")
+    log(
+        "Murphy decomposition of the Brier score: loss of discrimination against worsening calibration"
+    )
+    log(
+        f"main analysis = mean over random splits (same sample size on both sides), sensitivity = pooled over {N_REPEATS}\n"
+    )
 
     rows = []
     r1 = run_dataset("DILIrank", PROC / "dilirank2_with_year.csv")
@@ -313,7 +321,7 @@ def main():
     if rows:
         pd.DataFrame(rows).to_csv(RES / "brier_decomposition.csv", index=False)
     (RES / "brier_decomposition_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'brier_decomposition.csv'}")
+    log(f"\nsaved: {RES/'brier_decomposition.csv'}")
     log(f"      {RES/'brier_decomposition_summary.txt'}")
 
 

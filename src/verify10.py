@@ -1,11 +1,12 @@
-"""논문용 보고서 셀 단위 대조 — verify9 의 약점을 메운다.
+"""Cell-by-cell check of the report against the results - filling verify9's weak spot.
 
-verify9 의 수치 추적 검사는 "문서의 숫자가 results/ 어딘가에 있는가" 만 본다.
-그래서 엉뚱한 열의 값을 써도 우연히 다른 셀과 일치하면 통과한다
-(돌연변이 시험에서 실제로 통과했다).
+verify9's number-tracing check only asks 'is a number in the document found somewhere
+in results/'. So using a value from the wrong column passes as long as it happens to
+match some other cell (it did pass in a mutation test).
 
-이 스크립트는 반대 방향으로 검사한다 — CSV 의 특정 행·열에서 기대 문자열을
-직접 만들어 문서에 그 문자열이 있는지 확인한다. 열을 잘못 고르면 잡힌다.
+This script checks the other way round - the expected string is built directly from a
+specific row and column of a CSV and the document checked for that string. Picking the
+wrong column is caught.
 
     python src/verify10.py
 """
@@ -17,14 +18,14 @@ import pandas as pd
 
 
 def _find_root():
-    """프로젝트 루트 = 이 파일이 있는 src/ 의 상위 디렉터리.
-    저장소를 어디에 두어도 그대로 돌아간다. FDA_ROOT 환경변수로 덮어쓸 수 있다."""
+    """The project root = the parent directory of the src/ this file is in.
+    It works wherever the repository is kept. FDA_ROOT overrides it."""
     import os as _o
 
     r = _o.environ.get("FDA_ROOT") or _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))
     r = _o.path.abspath(_o.path.expanduser(r))
     if not (_o.path.isdir(_o.path.join(r, "results")) and _o.path.isdir(_o.path.join(r, "src"))):
-        raise SystemExit("프로젝트 루트를 찾지 못했다 (results/ 와 src/ 가 있어야 한다): %s" % r)
+        raise SystemExit("project root not found (it has to hold results/ and src/): %s" % r)
     return r
 
 
@@ -33,7 +34,7 @@ DOC = os.path.join(ROOT, "RESULTS_REPORT.md")
 RES = os.path.join(ROOT, "results")
 
 S = io.open(DOC, encoding="utf-8").read()
-FLAT = S.replace("**", "")  # 강조 표시를 지운 사본으로 대조한다
+FLAT = S.replace("**", "")  # Compared against a copy with the emphasis markers removed
 fails, n_cells = [], 0
 
 
@@ -58,29 +59,29 @@ def sg(x):
 
 
 def cell(val, where):
-    """이 값이 문서에 (강조 여부와 무관하게) 있는지."""
+    """Whether this value is in the document (with or without emphasis)."""
     global n_cells
     n_cells += 1
     if val not in FLAT:
-        fails.append("%s: %r 가 문서에 없다" % (where, val))
+        fails.append("%s: %r is not in the document" % (where, val))
 
 
 def rowstr(vals, where):
-    """표 한 행 전체가 그 순서대로 붙어 있는지."""
+    """Whether a whole table row is present in that order."""
     global n_cells
     n_cells += 1
     s = "| " + " | ".join(vals) + " |"
     if s not in FLAT:
-        fails.append("%s: 행이 문서에 없다\n      기대: %s" % (where, s))
+        fails.append("%s: the row is not in the document\n      expected: %s" % (where, s))
 
 
 DS = ["DILIrank", "DICTrank"]
 
-# ---- §4 분할 전략 -------------------------------------------------------
+# ---- §4 split strategy --------------------------------------------------
 bc = cv("baseline_cv_per_fold.csv")
 for d in DS:
     g = bc[bc.dataset == d]
-    for sp, lab in [("random_cv", "무작위 5-fold CV"), ("scaffold_cv", "스캐폴드 5-fold CV")]:
+    for sp, lab in [("random_cv", "random 5-fold CV"), ("scaffold_cv", "scaffold 5-fold CV")]:
         gg = g[g.split == sp]
         rowstr(
             [
@@ -93,11 +94,11 @@ for d in DS:
         )
     t = g[g.split == "temporal"].iloc[0]
     rowstr(
-        [d, "시간분할", "%s [%s–%s]" % (f4(t.AUROC), f4(t.auroc_lo), f4(t.auroc_hi)), f4(t.ECE)],
+        [d, "time split", "%s [%s–%s]" % (f4(t.AUROC), f4(t.auroc_lo), f4(t.auroc_hi)), f4(t.ECE)],
         "§4 %s temporal" % d,
     )
 
-# ---- §5 순열검정 --------------------------------------------------------
+# ---- §5 permutation test ------------------------------------------------
 pt = cv("permutation_test.csv")
 for _, r in pt.iterrows():
     rowstr(
@@ -113,7 +114,7 @@ for _, r in pt.iterrows():
         "§5 %s" % r.dataset,
     )
 
-# ---- §6 보정 ------------------------------------------------------------
+# ---- §6 calibration -----------------------------------------------------
 cal = cv("calibration_results.csv")
 C = {
     (d, st): cal[(cal.dataset.str.startswith(d)) & (cal.setting == st)].iloc[0]
@@ -121,14 +122,14 @@ C = {
     for st in ("random", "temporal")
 }
 for lab, k, good in [
-    ("AUROC", "AUROC", "높을수록"),
-    ("Brier", "Brier", "낮을수록"),
-    ("ECE", "ECE", "낮을수록"),
-    ("MCE", "MCE", "낮을수록"),
-    ("보정기울기", "calib_slope", "1에 가까울수록"),
-    ("보정절편", "calib_intercept", "0에 가까울수록"),
-    ("BalAcc @0.5", "BalAcc@0.5", "높을수록"),
-    ("MCC @0.5", "MCC@0.5", "높을수록"),
+    ("AUROC", "AUROC", "higher is better"),
+    ("Brier", "Brier", "lower is better"),
+    ("ECE", "ECE", "lower is better"),
+    ("MCE", "MCE", "lower is better"),
+    ("calibration slope", "calib_slope", "closer to 1 is better"),
+    ("calibration intercept", "calib_intercept", "closer to 0 is better"),
+    ("BalAcc @0.5", "BalAcc@0.5", "higher is better"),
+    ("MCC @0.5", "MCC@0.5", "higher is better"),
 ]:
     rowstr(
         [
@@ -142,11 +143,11 @@ for lab, k, good in [
         "§6 %s" % lab,
     )
 for d in DS:
-    for st, lab in [("random", "무작위"), ("temporal", "시간분할")]:
+    for st, lab in [("random", "random"), ("temporal", "time split")]:
         r = C[(d, st)]
         rowstr(
             [d, lab, f4(r.prevalence), f4(r.mean_pred), sg(r.mean_pred - r.prevalence)],
-            "§6 치우침 %s %s" % (d, lab),
+            "§6 lean %s %s" % (d, lab),
         )
     r = C[(d, "temporal")]
     rowstr(
@@ -158,7 +159,7 @@ for d in DS:
             "%s → %s (%s)"
             % (f4(r["MCC@0.5"]), f4(r["MCC@best"]), sg(r["MCC@best"] - r["MCC@0.5"])),
         ],
-        "§6 임계값 %s" % d,
+        "§6 threshold %s" % d,
     )
 
 # ---- §7 Brier -----------------------------------------------------------
@@ -166,8 +167,8 @@ bd = cv("brier_decomposition.csv")
 r3 = cv("brier_decomposition_r3.csv")
 B = {d: bd[bd.dataset == d].iloc[0] for d in DS}
 for lab, kt, kr in [
-    ("resolution (판별력)", "resolution_temporal", "resolution_random_mean"),
-    ("reliability (보정)", "reliability_temporal", "reliability_random_mean"),
+    ("resolution (discrimination)", "resolution_temporal", "resolution_random_mean"),
+    ("reliability (calibration)", "reliability_temporal", "reliability_random_mean"),
     ("Brier", "brier_temporal", "brier_random_mean"),
 ]:
     vals = [lab]
@@ -176,7 +177,7 @@ for lab, kt, kr in [
         vals += [f4(r[kr]), f4(r[kt]), sg(r[kt] - r[kr])]
     rowstr(vals, "§7 %s" % lab)
 rowstr(
-    ["보정(reliability) 기여"]
+    ["calibration (reliability) share"]
     + [
         "%s [95%% CI %s–%s]"
         % (
@@ -186,12 +187,16 @@ rowstr(
         )
         for d in DS
     ],
-    "§7 기여율",
+    "§7 share",
 )
-rowstr(["판별력(resolution) 기여"] + [p1(B[d].pct_from_resolution_A) for d in DS], "§7 판별력 기여")
 rowstr(
-    ["보정 / 판별력 비"] + ["%s배" % f2(B[d].d_reliability_A / B[d].d_resolution_A) for d in DS],
-    "§7 비",
+    ["discrimination (resolution) share"] + [p1(B[d].pct_from_resolution_A) for d in DS],
+    "§7 discrimination share",
+)
+rowstr(
+    ["calibration / discrimination ratio"]
+    + ["%s" % f2(B[d].d_reliability_A / B[d].d_resolution_A) for d in DS],
+    "§7 ratio",
 )
 for d in DS:
     for b in ("R1", "R2", "R3"):
@@ -252,13 +257,13 @@ for d in DS:
             "§8.1 %s %s" % (d, b),
         )
 
-# ---- §8 유병률 통제 -----------------------------------------------------
+# ---- §8 prevalence control ----------------------------------------------
 for d in DS:
     t = pc[(pc.dataset.str.startswith(d)) & (pc.setting.str.startswith("T"))].iloc[0]
     rowstr(
         [
             d,
-            "T. 시간분할",
+            "T. time split",
             "%d" % t.n,
             f4(t.pos_rate),
             "%s [%s–%s]" % (f4(t.ECE), f4(t.ECE_lo), f4(t.ECE_hi)),
@@ -271,9 +276,9 @@ for d in DS:
         "§8 %s T" % d,
     )
     for b, lab in [
-        ("R1", "R1. 무작위 (크기맞춤)"),
-        ("R2", "R2. + 검증군 비율맞춤"),
-        ("R3", "R3. + 학습·검증 비율맞춤"),
+        ("R1", "R1. random (size matched)"),
+        ("R2", "R2. + held-out rate matched"),
+        ("R3", "R3. + training and held-out rates matched"),
     ]:
         r = pc[(pc.dataset.str.startswith(d)) & (pc.setting.str.startswith(b))].iloc[0]
         rowstr(
@@ -285,7 +290,7 @@ for d in DS:
                 "%s ± %s" % (f4(r.ECE), f4(r.ECE_sd)),
                 f4(r.AUROC),
                 f4(r.slope),
-                "%s배" % f2(r.ece_ratio),
+                "%s" % f2(r.ece_ratio),
                 "%d/%d" % (r.n_ge_observed, r.n_rep_valid),
                 f4(r.p_perm),
             ],
@@ -293,9 +298,9 @@ for d in DS:
         )
     ex = t.ECE - pc[(pc.dataset.str.startswith(d)) & (pc.setting.str.startswith("R1"))].ECE.iloc[0]
     rm = t.ECE - pc[(pc.dataset.str.startswith(d)) & (pc.setting.str.startswith("R3"))].ECE.iloc[0]
-    rowstr([d, f4(ex), f4(rm), p1((ex - rm) / ex * 100)], "§8 해소율 %s" % d)
+    rowstr([d, f4(ex), f4(rm), p1((ex - rm) / ex * 100)], "§8 share removed %s" % d)
 
-# ---- §9 강건성 ----------------------------------------------------------
+# ---- §9 robustness ------------------------------------------------------
 rob = cv("robustness_models.csv")
 for d in DS:
     g = rob[rob.dataset == d]
@@ -325,7 +330,7 @@ for d in DS:
                 f4(r.auroc_random),
                 f4(r.auroc_temporal),
                 sg(r.d_auroc),
-                "%s배" % f2(r.ece_ratio),
+                "%s" % f2(r.ece_ratio),
                 f4(r.slope),
             ],
             "§9.2 %s %d" % (d, r.cutoff),
@@ -343,12 +348,12 @@ for d in DS:
             % (f4(g.ece.mean()), f4(g.ece.std(ddof=1)), f4(g.ece.min()), f4(g.ece.max())),
             "AUROC %s, ECE %s" % (f4(b.auroc), f4(b.ece)),
         ],
-        "§9.3 시드 %s" % d,
+        "§9.3 seed %s" % d,
     )
 binn = cv("ece_binning_sensitivity.csv")
 for d in DS:
     g = binn[binn.dataset == d]
-    b = g[(g.scheme == "균등폭") & (g.n_bins == 10)].iloc[0]
+    b = g[(g.scheme == "equal width") & (g.n_bins == 10)].iloc[0]
     rowstr(
         [
             d,
@@ -383,10 +388,10 @@ for d in DS:
     e1 = g[g.experiment.str.startswith("E1")]
     e2 = g[g.experiment.str.startswith("E2")]
     for lab, k, fmt in [
-        ("conf90 주변커버리지", "conf90_marginal", f4),
-        ("conf80 주변커버리지", "conf80_marginal", f4),
-        ("Platt 회복률 %", "rec_B", f2),
-        ("Isotonic 회복률 %", "rec_C", f2),
+        ("conf90 marginal coverage", "conf90_marginal", f4),
+        ("conf80 marginal coverage", "conf80_marginal", f4),
+        ("Platt recovery %", "rec_B", f2),
+        ("Isotonic recovery %", "rec_C", f2),
         ("AUROC", "auroc", f4),
     ]:
         rowstr(
@@ -394,15 +399,15 @@ for d in DS:
                 d,
                 lab,
                 " / ".join(fmt(v) for v in e3[k]),
-                "%s–%s (폭 %s)"
+                "%s-%s (spread %s)"
                 % (fmt(e1[k].min()), fmt(e1[k].max()), fmt(e1[k].max() - e1[k].min())),
-                "%s–%s (폭 %s)"
+                "%s-%s (spread %s)"
                 % (fmt(e2[k].min()), fmt(e2[k].max()), fmt(e2[k].max() - e2[k].min())),
             ],
             "§9.6 %s %s" % (d, lab),
         )
 
-# ---- §10 재보정 ---------------------------------------------------------
+# ---- §10 recalibration --------------------------------------------------
 rec = cv("recalibration_results.csv")
 for d in DS:
     g = rec[rec.dataset.str.startswith(d)]
@@ -454,20 +459,20 @@ for _, r in conf.iterrows():
         "§11 %s a=%s" % (r.dataset, r.alpha),
     )
 
-# ---- §12 검열 -----------------------------------------------------------
+# ---- §12 censoring ------------------------------------------------------
 cens = cv("censoring_results.csv")
 for d in DS:
     g = cens[cens.dataset.str.startswith(d)]
-    base = g[g.exp.str.startswith("기준")].iloc[0]
+    base = g[g.exp.str.startswith("reference")].iloc[0]
     for _, r in g.iterrows():
-        rel = "기준" if r.exp.startswith("기준") else sg(base.gap - r.gap)
+        rel = "reference" if r.exp.startswith("reference") else sg(base.gap - r.gap)
         rowstr(
             [d, r.exp, "%d" % r.n_test, f4(r.pos_rate), f4(r.auroc), "+%s" % f4(r.gap), rel],
             "§12 %s %s" % (d, r.exp),
         )
 cc = cv("calibration_confounders.csv")
 for d in DS:
-    for _, r in cc[(cc.dataset == d) & (cc.group.isin(["기준", "라벨성숙도"]))].iterrows():
+    for _, r in cc[(cc.dataset == d) & (cc.group.isin(["reference", "label maturity"]))].iterrows():
         rowstr(
             [
                 d,
@@ -475,13 +480,13 @@ for d in DS:
                 "%d" % r.n,
                 f4(r.pos_rate),
                 f4(r.ece),
-                "%s배" % f2(r.ece_ratio_pm),
+                "%s" % f2(r.ece_ratio_pm),
                 p1(r.share_reliability_pm),
             ],
             "§12.1 %s %s" % (d, r.condition),
         )
 
-# ---- §13 이동 -----------------------------------------------------------
+# ---- §13 shift ----------------------------------------------------------
 ep = cv("era_permutation.csv")
 for _, r in ep.iterrows():
     rowstr(
@@ -510,18 +515,18 @@ for desc in ["MolWt", "MolLogP", "TPSA", "NumHAcceptors", "NumRotatableBonds", "
         vals.append("%s → %s (+%s)" % (fm(r.median_train), fm(r.median_test), fm(r["diff"])))
     rowstr(vals, "§13.2 %s" % desc)
 for d in DS:
-    for _, r in cc[(cc.dataset == d) & (cc.condition.str.startswith("B 유사도 ["))].iterrows():
+    for _, r in cc[(cc.dataset == d) & (cc.condition.str.startswith("B similarity ["))].iterrows():
         rowstr(
-            [d, r.condition.replace("B 유사도 ", ""), "%d" % r.n, f4(r.auroc), f4(r.ece)],
+            [d, r.condition.replace("B similarity ", ""), "%d" % r.n, f4(r.auroc), f4(r.ece)],
             "§13.3 %s %s" % (d, r.condition),
         )
-    for _, r in cc[(cc.dataset == d) & (cc.group == "연도구간")].iterrows():
+    for _, r in cc[(cc.dataset == d) & (cc.group == "year window")].iterrows():
         rowstr(
             [d, r.condition.replace("C ", ""), "%d" % r.n, f4(r.pos_rate), f4(r.auroc), f4(r.ece)],
             "§13.4 %s %s" % (d, r.condition),
         )
 
-# ---- §14 하위집단 -------------------------------------------------------
+# ---- §14 subgroups ------------------------------------------------------
 atcs = cv("atc_stratified.csv")
 atct = cv("atc_tests.csv")
 aa = cv("atc_audit.csv")
@@ -535,7 +540,7 @@ for code in ["A", "B", "C", "J", "L", "N", "V"]:
         parts += [
             "%d" % r.n,
             p1(r.pos_rate * 100),
-            ("정의 불가" if pd.isna(r.auroc) else f4(r.auroc)),
+            ("undefined" if pd.isna(r.auroc) else f4(r.auroc)),
         ]
     rowstr(parts, "§14.1 ATC %s" % code)
 aa_te = aa[aa.approval_year >= 2010]
@@ -545,18 +550,20 @@ for d in DS:
     rowstr(
         [
             d,
-            "n=%d, 양성 %s, AUROC %s" % (r.n_a, p1(g[g.atc1 == "L"].y.mean() * 100), f4(r.auroc_a)),
-            "n=%d, 양성 %s, AUROC %s" % (r.n_b, p1(g[g.atc1 != "L"].y.mean() * 100), f4(r.auroc_b)),
+            "n=%d, positive %s, AUROC %s"
+            % (r.n_a, p1(g[g.atc1 == "L"].y.mean() * 100), f4(r.auroc_a)),
+            "n=%d, positive %s, AUROC %s"
+            % (r.n_b, p1(g[g.atc1 != "L"].y.mean() * 100), f4(r.auroc_b)),
             sg(r["diff"]),
             f4(r.p),
         ],
-        "§14.1 L vs 그외 %s" % d,
+        "§14.1 L against the rest %s" % d,
     )
-    for _, r in atct[(atct.dataset == d) & (atct.test.str.startswith("구조"))].iterrows():
+    for _, r in atct[(atct.dataset == d) & (atct.test.str.startswith("structure"))].iterrows():
         rowstr(
             [
                 d,
-                r.test.replace("구조: ", ""),
+                r.test.replace("structure: ", ""),
                 "%d, %s" % (r.n_a, f4(r.auroc_a)),
                 "%d, %s" % (r.n_b, f4(r.auroc_b)),
                 sg(r["diff"]),
@@ -565,7 +572,7 @@ for d in DS:
             "§14.2 %s %s" % (d, r.test),
         )
 
-# ---- §16 민감도 ---------------------------------------------------------
+# ---- §16 sensitivity ----------------------------------------------------
 for fn, sec in [("year_sensitivity.csv", "§16.1"), ("atc_v_sensitivity.csv", "§16.2")]:
     df = cv(fn)
     for d in DS:
@@ -579,7 +586,7 @@ for fn, sec in [("year_sensitivity.csv", "§16.1"), ("atc_v_sensitivity.csv", "�
                     f4(r.AUROC),
                     f4(r.ECE),
                     f4(r.ECE_random_mean),
-                    "%s배" % f2(r.ece_ratio),
+                    "%s" % f2(r.ece_ratio),
                     p1(r.pct_from_reliability),
                 ],
                 "%s %s %s" % (sec, d, r.scenario),
@@ -596,13 +603,13 @@ for d in DS:
                 f4(r.auroc),
                 f4(r.ece),
                 f4(r.ece_random_pm),
-                "%s배" % f2(r.ece_ratio_pm),
+                "%s" % f2(r.ece_ratio_pm),
                 p1(r.share_reliability),
             ],
             "§16.3 %s %s" % (d, r.variant),
         )
 
-# ---- §17 중첩 -----------------------------------------------------------
+# ---- §17 overlap --------------------------------------------------------
 ov = cv("compound_overlap.csv")
 for _, r in ov.iterrows():
     rowstr(
@@ -631,18 +638,18 @@ for d in DS:
                 f4(r.auroc),
                 f4(r.ece),
                 f4(r.ctrl_ece),
-                "%s배" % f2(r.ece_ratio),
+                "%s" % f2(r.ece_ratio),
                 f4(r.p_phipson_smyth),
                 p1(r.share_calib),
-                "표본부족" if r.underpowered else "",
+                "underpowered" if r.underpowered else "",
             ],
             "§17.2 %s %s" % (d, v),
         )
 
-# ---- §1 핵심 결과 요약표 (2026-10-02 추가) -----------------------------
-# §1 은 문서에서 가장 많이 인용되는 표인데 지금까지 verify10 의 대상이 아니었다.
-# verify9 의 토큰 추적만으로는 '엉뚱한 열을 써도 통과' 하는 약점이 남으므로,
-# 15행 전부를 각 결과 파일에서 독립적으로 다시 만들어 대조한다.
+# ---- §1 key-results summary table (added 2026-10-02) -------------------
+# §1 is the most cited table in the document and was not covered by verify10 until now.
+# verify9's token tracing alone leaves the weak spot of 'passing even with the wrong column',
+# so all 15 rows are rebuilt independently from each result file and compared.
 bc1 = cv("baseline_cv_per_fold.csv")
 cal1 = cv("calibration_results.csv")
 pt1 = cv("permutation_test.csv")
@@ -668,55 +675,58 @@ for d in DS:
     X3 = r31[(r31.dataset == d) & (r31.baseline.str.startswith("R3"))].iloc[0]
     E1 = ep1[ep1.dataset == d].iloc[0]
     V1 = rv1[
-        (rv1.dataset == d) & (rv1.direction == "역방향") & (rv1.setting.str.startswith("R1"))
+        (rv1.dataset == d) & (rv1.direction == "reverse") & (rv1.setting.str.startswith("R1"))
     ].iloc[0]
-    # 1행: 분석집합 n
+    # row 1: analysis-set n
     cell("%d (%d / %d)" % (T1.n_train + T1.n_test, T1.n_train, T1.n_test), "§1-1 %s n" % d)
-    # 2행: AUROC 무작위 CV -> 시간분할
-    cell("%s → " % f4(rcv.AUROC.mean()), "§1-2 %s 무작위CV AUROC" % d)
-    cell(f4(T1.AUROC), "§1-2 %s 시간분할 AUROC" % d)
-    # 3행: ΔAUROC + p
+    # row 2: AUROC random CV -> time split
+    cell("%s → " % f4(rcv.AUROC.mean()), "§1-2 %s random CV AUROC" % d)
+    cell(f4(T1.AUROC), "§1-2 %s time-split AUROC" % d)
+    # row 3: AUROC change + p
     cell("+%s (p = %s)" % (f4(P1.delta_auroc), f4(P1.p_permutation)), "§1-3 %s ΔAUROC" % d)
-    # 4행: ECE
-    cell("%s → " % f4(CR1.ECE), "§1-4 %s 무작위 ECE" % d)
-    cell(f4(CT1.ECE), "§1-4 %s 시간분할 ECE" % d)
-    # 5·6행: ECE 배율 R1 / R3
-    cell("%s배" % f2(R1r.ece_ratio), "§1-5 %s R1 배율" % d)
-    cell("%s배 (p = %s)" % (f2(R3r.ece_ratio), f4(R3r.p_perm)), "§1-6 %s R3 배율·p" % d)
-    # 7행: 보정기울기
-    cell("%s → " % f4(CR1.calib_slope), "§1-7 %s 무작위 기울기" % d)
-    cell(f4(CT1.calib_slope), "§1-7 %s 시간분할 기울기" % d)
-    # 8·9행: 보정 기여율 주 분석 / R3
-    cell(p1(B1.pct_from_reliability_A), "§1-8 %s 기여율(주)" % d)
-    cell(p1(X3.share2_reliability), "§1-9 %s 기여율(R3)" % d)
-    # 10행: 재보정 회복률 범위 (B·C 합집합)
+    # row 4: ECE
+    cell("%s → " % f4(CR1.ECE), "§1-4 %s random ECE" % d)
+    cell(f4(CT1.ECE), "§1-4 %s time-split ECE" % d)
+    # rows 5 and 6: ECE ratio R1 / R3
+    cell("%s" % f2(R1r.ece_ratio), "§1-5 %s R1 ratio" % d)
+    cell("%s (p = %s)" % (f2(R3r.ece_ratio), f4(R3r.p_perm)), "§1-6 %s R3 ratio and p" % d)
+    # row 7: calibration slope
+    cell("%s → " % f4(CR1.calib_slope), "§1-7 %s random slope" % d)
+    cell(f4(CT1.calib_slope), "§1-7 %s time-split slope" % d)
+    # rows 8 and 9: calibration share, main analysis / R3
+    cell(p1(B1.pct_from_reliability_A), "§1-8 %s share (main)" % d)
+    cell(p1(X3.share2_reliability), "§1-9 %s share (R3)" % d)
+    # row 10: recalibration recovery range (B and C union)
     g = recs1[(recs1.dataset == d) & (recs1.method.str.startswith(("B.", "C.")))]
-    cell("%s–%s%%" % (f2(g.recovery.min()), f2(g.recovery.max())), "§1-10 %s 회복률 범위" % d)
-    # 11행: conformal 90% 실측
+    cell("%s–%s%%" % (f2(g.recovery.min()), f2(g.recovery.max())), "§1-10 %s recovery range" % d)
+    # row 11: conformal 90% measured
     cell(
         f4(conf1[(conf1.dataset == d) & (conf1.alpha == 0.1)].marginal_coverage_temporal.iloc[0]),
         "§1-11 %s conf90" % d,
     )
-    # 12행: 시대 AUC + p
-    cell("%s (p = %s)" % (f4(E1.era_auc), f4(E1.p_phipson_smyth)), "§1-12 %s 시대 AUC·p" % d)
-    # 13행: 역방향 배율 + p
-    cell("%s배 (p = %s)" % (f2(V1.ece_ratio), f4(V1.p_phipson_smyth)), "§1-13 %s 역방향 배율·p" % d)
-    # 14행: 비시간 분할 최대 배율
+    # row 12: era AUC + p
+    cell("%s (p = %s)" % (f4(E1.era_auc), f4(E1.p_phipson_smyth)), "§1-12 %s era AUC and p" % d)
+    # row 13: reverse ratio + p
     cell(
-        "%s배" % f2(sm1[(sm1.dataset == d) & (sm1.split.str.startswith("X"))].ece_ratio.max()),
-        "§1-14 %s 비시간 최대배율" % d,
+        "%s (p = %s)" % (f2(V1.ece_ratio), f4(V1.p_phipson_smyth)),
+        "§1-13 %s reverse ratio and p" % d,
     )
-    # 15행: 라벨 없는 사전확률 최선 회복률
+    # row 14: largest non-temporal split ratio
+    cell(
+        "%s" % f2(sm1[(sm1.dataset == d) & (sm1.split.str.startswith("X"))].ece_ratio.max()),
+        "§1-14 %s largest non-temporal ratio" % d,
+    )
+    # row 15: best label-free prior recovery
     nl = pe1[
         (pe1.dataset == d)
         & (pe1.estimator.str.startswith("P"))
         & (~pe1.estimator.str.startswith("P4"))
     ]
-    cell(p1(nl.recovery.max()), "§1-15 %s 라벨없는 최선" % d)
+    cell(p1(nl.recovery.max()), "§1-15 %s best label-free" % d)
 
-# ---- §2.3 시간분할 표 (2026-10-02 추가) ---------------------------------
-# 학습군 양성률·검증군 양성/음성은 처리 데이터에서 센 값이라 결과 CSV 에 없다.
-# make_report 와 같은 방식으로 다시 세서 대조한다.
+# ---- §2.3 time-split table (added 2026-10-02) ---------------------------
+# The training positive rate and the held-out positive/negative counts are counted from the processed data and are not in the result CSVs.
+# They are recounted the same way as make_report and compared.
 _PF = {"DILIrank": "dilirank2_with_year.csv", "DICTrank": "dictrank_processed.csv"}
 for d in DS:
     x = pd.read_csv(os.path.join(ROOT, "data", "processed", _PF[d])).dropna(
@@ -724,10 +734,11 @@ for d in DS:
     )
     tr = x[x.approval_year.astype(int) < 2010]
     te = x[x.approval_year.astype(int) >= 2010]
-    cell(f4(tr.y.mean()), "§2.3 %s 학습군 양성률" % d)
-    cell(f4(te.y.mean()), "§2.3 %s 검증군 양성률" % d)
+    cell(f4(tr.y.mean()), "§2.3 %s training positive rate" % d)
+    cell(f4(te.y.mean()), "§2.3 %s held-out positive rate" % d)
     cell(
-        "%d / %d" % (int((te.y == 1).sum()), int((te.y == 0).sum())), "§2.3 %s 검증군 양성/음성" % d
+        "%d / %d" % (int((te.y == 1).sum()), int((te.y == 0).sum())),
+        "§2.3 %s held-out positive/negative" % d,
     )
     cell(
         (
@@ -736,10 +747,10 @@ for d in DS:
             if False
             else "%d" % len(tr)
         ),
-        "§2.3 %s 학습군 n" % d,
+        "§2.3 %s training n" % d,
     )
 
-# ---- §10.2 사전확률 추정 (2026-10-02) ----------------------------------
+# ---- §10.2 prior estimation (2026-10-02) --------------------------------
 pe = cv("prior_estimation.csv")
 for d in DS:
     g = pe[(pe.dataset == d) & (pe.estimator.str.startswith("P"))]
@@ -755,21 +766,21 @@ for d in DS:
             ],
             "§10.2 %s %s" % (d, r.estimator),
         )
-    b = pe[(pe.dataset == d) & (pe.estimator.str.startswith("(기준)"))]
+    b = pe[(pe.dataset == d) & (pe.estimator.str.startswith("(reference)"))]
     for _, r in b.iterrows():
         cell(f4(r.ECE), "§10.2 %s %s ECE" % (d, r.estimator))
 
-# ---- §12.2 역방향 시간분할 (2026-10-02) --------------------------------
+# ---- §12.2 reverse time split (2026-10-02) ------------------------------
 rv = cv("reverse_split.csv")
 NTR = {}
 bc10 = cv("baseline_cv_per_fold.csv")
 for d in DS:
     t = bc10[(bc10.dataset == d) & (bc10.split == "temporal")].iloc[0]
-    NTR[(d, "정방향(참고)")] = int(t.n_train)
-    NTR[(d, "역방향")] = int(t.n_test)
+    NTR[(d, "forward (reference)")] = int(t.n_train)
+    NTR[(d, "reverse")] = int(t.n_test)
 for d in DS:
     for _, r in rv[rv.dataset == d].iterrows():
-        rat = "—" if pd.isna(r.ece_ratio) else "%s배" % f2(r.ece_ratio)
+        rat = "—" if pd.isna(r.ece_ratio) else "%s" % f2(r.ece_ratio)
         sh = "—" if pd.isna(r.share_rel) else p1(r.share_rel)
         nv = "—" if pd.isna(r.n_rep_valid) else "%d/200" % int(r.n_rep_valid)
         pv = "—" if pd.isna(r.p_phipson_smyth) else f4(r.p_phipson_smyth)
@@ -791,7 +802,7 @@ for d in DS:
             "§12.2 %s %s %s" % (d, r.direction, r.setting),
         )
 
-# ---- §13.5 이동량 대조 분할 (2026-10-02) -------------------------------
+# ---- §13.5 shift control splits (2026-10-02) ----------------------------
 sm = cv("shift_matched_split.csv")
 for d in DS:
     for _, r in sm[sm.dataset == d].iterrows():
@@ -807,7 +818,7 @@ for d in DS:
                 f4(r.auroc),
                 f4(r.ece),
                 f4(r.ctrl_ece),
-                "%s배" % f2(r.ece_ratio),
+                "%s" % f2(r.ece_ratio),
                 p1(r.share_rel),
                 f4(r.p_phipson_smyth),
             ],
@@ -815,17 +826,17 @@ for d in DS:
         )
 
 
-# ---- §17.3 공유 분자 상관 (2026-10-09) ---------------------------------
+# ---- §17.3 shared-molecule correlation (2026-10-09) ---------------------
 def f3(x):
     return "%.3f" % x
 
 
 cso = cv("concept_shift_overlap.csv")
 _QN = {
-    "\uc794\ucc28 y-p (\ubd80\ud638 \uc788\uc74c)": "\uc794\ucc28 y \u2212 p (\ubd80\ud638 \uc788\uc74c)",
-    "\uc808\ub300\uc794\ucc28 |y-p|": "\uc808\ub300\uc794\ucc28 abs(y \u2212 p)",
-    "\ub77c\ubca8 y (phi)": "\ub77c\ubca8 y (phi \uacc4\uc218)",
-    "\uc608\uce21 p": "\uc608\uce21\ud655\ub960 p",
+    "residual y-p (signed)": "residual y - p (signed)",
+    "absolute residual |y-p|": "absolute residual abs(y - p)",
+    "label y (phi)": "label y (phi coefficient)",
+    "prediction p": "predicted probability p",
 }
 for _, r in cso.iterrows():
     rowstr(
@@ -839,14 +850,14 @@ for _, r in cso.iterrows():
         "\u00a717.3 %s" % r.quantity,
     )
 
-# ---- §18 개념 이동 (2026-10-09) ----------------------------------------
+# ---- §18 concept shift (2026-10-09) -------------------------------------
 cs = cv("concept_shift.csv")
 _AL = {
-    "A.": "A. \uc2dc\ub300\uc77c\uce58 (\ubb34\uc791\uc704 5-fold)",
-    "A2": "A2. \uc2dc\ub300\uc77c\uce58 (\uc2a4\uce90\ud3f4\ub4dc 5-fold)",
-    "B.": "B. \uc815\ubc29\ud5a5 \uc804\uccb4 (\u00a78 \uc124\uc815)",
-    "C.": "C. \uc815\ubc29\ud5a5 \ud06c\uae30\ub9de\ucda4",
-    "D.": "D. \uc815\ubc29\ud5a5 \ud06c\uae30\u00b7\uc720\ubcd1\ub960\ub9de\ucda4",
+    "A.": "A. era matched (random 5-fold)",
+    "A2": "A2. era matched (scaffold 5-fold)",
+    "B.": "B. forward, all (the \u00a78 setting)",
+    "C.": "C. forward size matched",
+    "D.": "D. forward size and prevalence matched",
 }
 CS = {}
 for _, r in cs.iterrows():
@@ -863,31 +874,31 @@ for _, r in cs.iterrows():
             f4(r.ece),
             f4(r.slope),
             f4(r.rel),
-            "\u2014" if r.ece_ratio != r.ece_ratio else "%s\ubc30" % f2(r.ece_ratio),
+            "\u2014" if r.ece_ratio != r.ece_ratio else f2(r.ece_ratio),
             "\u2014" if r.p_phipson_smyth != r.p_phipson_smyth else f4(r.p_phipson_smyth),
         ],
         "\u00a718 %s %s" % (r.dataset, k),
     )
 
-# §18 내부 정합성 표: 팔 B 가 §8 시간분할을 재현하는지 — 두 CSV 를 직접 맞댄다
+# §18 internal-consistency table: whether arm B reproduces §8's time split - the two CSVs are matched directly
 _cal = cv("calibration_results.csv")
 for d in DS:
     c8 = _cal[(_cal.dataset.str.startswith(d)) & (_cal.setting == "temporal")].iloc[0]
     for lab, a, b in (
         ("AUROC", c8.AUROC, CS[(d, "B.")].auroc),
         ("ECE", c8.ECE, CS[(d, "B.")].ece),
-        ("\ubcf4\uc815 \uae30\uc6b8\uae30", c8.calib_slope, CS[(d, "B.")].slope),
+        ("calibration slope", c8.calib_slope, CS[(d, "B.")].slope),
     ):
-        assert f4(a) == f4(b), "\u00a718 \uc815\ud569\uc131 %s %s: %s != %s" % (
+        assert f4(a) == f4(b), "\u00a718 consistency %s %s: %s != %s" % (
             d,
             lab,
             f4(a),
             f4(b),
         )
-        rowstr([d, lab, f4(a), f4(b), "\uc608"], "\u00a718 \uc815\ud569\uc131 %s %s" % (d, lab))
+        rowstr([d, lab, f4(a), f4(b), "yes"], "\u00a718 consistency %s %s" % (d, lab))
 
 
-# §18 3분해: 합이 B-A 와 같은지 재계산으로 확인하고 표 행도 대조한다
+# §18 three-way decomposition: the sum is confirmed to equal B-A by recomputation and the table row compared
 def _pct1(x):
     return "%.1f%%" % x
 
@@ -897,7 +908,7 @@ for d in DS:
     rate = CS[(d, "C.")].ece - CS[(d, "D.")].ece
     siz = CS[(d, "B.")].ece - CS[(d, "C.")].ece
     tot = CS[(d, "B.")].ece - CS[(d, "A.")].ece
-    assert abs(era + rate + siz - tot) < 1e-9, "\u00a718 3\ubd84\ud574 \ud569 %s" % d
+    assert abs(era + rate + siz - tot) < 1e-9, "\u00a718 three-way decomposition sum %s" % d
     rowstr(
         [
             d,
@@ -906,17 +917,17 @@ for d in DS:
             "%s (%s)" % (sg(siz), _pct1(siz / tot * 100)),
             sg(tot),
         ],
-        "\u00a718 3\ubd84\ud574 %s" % d,
+        "\u00a718 three-way decomposition %s" % d,
     )
 
-# ---- §19 유병률 스윕 (2026-10-09) --------------------------------------
+# ---- §19 prevalence sweep (2026-10-09) ----------------------------------
 sw = cv("prevalence_sweep.csv")
 for d in DS:
     for _, r in sw[sw.dataset == d].sort_values("level").iterrows():
         mk = (
-            " (\uac80\uc99d\uad70 \uc591\uc131\ub960)"
+            " (held-out positive rate)"
             if bool(r.is_test_rate)
-            else (" (pre-2010 \uc591\uc131\ub960)" if bool(r.is_pre2010_rate) else "")
+            else (" (pre-2010 positive rate)" if bool(r.is_pre2010_rate) else "")
         )
         gp = 0.0 if abs(float(r.gap)) < 5e-5 else float(r.gap)
         rowstr(
@@ -947,7 +958,7 @@ for _, r in swf.iterrows():
             f4(r["slope_neg_side_per_0.10"]),
             f4(r["slope_pos_side_per_0.10"]),
         ],
-        "\u00a719 \uc801\ud569 %s" % r.dataset,
+        "\u00a719 fit %s" % r.dataset,
     )
     rowstr(
         [
@@ -956,20 +967,20 @@ for _, r in swf.iterrows():
             sg(r.gap_obs),
             f4(r.ece_at_obs_gap),
             sg(float(r.ece_at_obs_gap) - float(r.ece_at_gap0)),
-            "%s\ubc30" % f2(float(r.ece_at_obs_gap) / float(r.ece_at_gap0)),
+            f2(float(r.ece_at_obs_gap) / float(r.ece_at_gap0)),
         ],
-        "\u00a719 \ubcf4\uac04 %s" % r.dataset,
+        "\u00a719 interpolation %s" % r.dataset,
     )
 
 
-# ---- §20 최신성 가중 (2026-10-10) --------------------------------------
+# ---- §20 recency weighting (2026-10-10) ---------------------------------
 def f1(x):
     return "%.1f" % x
 
 
 rw = cv("recency_weighting.csv")
 for _, r in rw[rw.kind.isin(["weight", "window"])].iterrows():
-    # 보고서 §20 은 데이터셋을 열이 아니라 소제목으로 쓴다 → 첫 칸 없음
+    # Report §20 uses the dataset as a subheading rather than a column -> no first cell
     rowstr(
         [
             str(r.tag),
@@ -987,7 +998,7 @@ for _, r in rw[rw.kind.isin(["weight", "window"])].iterrows():
         "\u00a720 %s %s" % (r.dataset, r.tag),
     )
 
-# §20.1 균등 대 정직선택 요약행
+# §20.1 the uniform-against-honest-choice summary row
 for d in DS:
     b = rw[(rw.dataset == d) & (rw.kind == "weight") & (rw.tau.isna())].iloc[0]
     h = rw[(rw.dataset == d) & (rw.kind == "honest")].iloc[0]
@@ -998,16 +1009,16 @@ for d in DS:
         [
             d,
             f4(b.ece),
-            "\ubc18\uac10\uae30 %g\ub144" % float(h.tau) if h.tau == h.tau else "\uade0\ub4f1",
+            "half-life %g years" % float(h.tau) if h.tau == h.tau else "uniform",
             f4(h.ece),
             "%s (%s %.1f%%)"
-            % (sg(dd), "\uc545\ud654" if dd > 0 else "\uac1c\uc120", abs(dd) / float(b.ece) * 100),
+            % (sg(dd), "worse" if dd > 0 else "better", abs(dd) / float(b.ece) * 100),
             "%s (%s)" % (f4(bs.ece), bs.tag),
         ],
         "\u00a720.1 %s" % d,
     )
 
-# §20.2 예측 검정: §19 기울기로 ΔECE 를 재계산해 표와 맞댄다
+# §20.2 the predictive test: the ECE change is recomputed from §19's slope and matched against the table
 _swf2 = cv("prevalence_sweep_fit.csv")
 _SW2 = {r.dataset: r for _, r in _swf2.iterrows()}
 for d in DS:
@@ -1024,10 +1035,10 @@ for d in DS:
         )
 
 
-# ---- §21 적용범위 (2026-10-17) -----------------------------------------
+# ---- §21 applicability domain (2026-10-17) ------------------------------
 ad = cv("applicability_domain.csv")
 adf = cv("applicability_domain_filter.csv")
-_strat = ad[~ad.stratum.str.contains("\uae30\uc6b8\uae30")]
+_strat = ad[~ad.stratum.str.contains("slope")]
 for _, r in _strat.iterrows():
     if bool(r.underpowered):
         rowstr(
@@ -1041,7 +1052,7 @@ for _, r in _strat.iterrows():
                 "\u2014",
                 "\u2014",
                 "\u2014",
-                "\ud45c\ubcf8\ubd80\uc871",
+                "underpowered",
             ],
             "\u00a721 %s %s" % (r.dataset, r.stratum),
         )
@@ -1055,24 +1066,24 @@ for _, r in _strat.iterrows():
             f4(r.ece),
             sg(r.mean_resid),
             f4(r.ctrl_ece),
-            "%s\ubc30" % f2(r.ece_ratio),
+            f2(r.ece_ratio),
             "[%s, %s]" % (f2(r.ratio_lo), f2(r.ratio_hi)),
             f4(r.p_phipson_smyth),
         ],
         "\u00a721 %s %s" % (r.dataset, r.stratum),
     )
 
-# §21.1 기울기 두 줄 — 보정과 판별
+# §21.1 the two slope lines - calibration and discrimination
 for d in DS:
     for lab, key, nd in (
         (
-            "\ubcf4\uc815 (ECE \ubc30\uc728)",
-            "\uc720\uc0ac\ub3c4 \uae30\uc6b8\uae30(\ud558\uc704\u2212\uc0c1\uc704)",
+            "calibration (ECE ratio)",
+            "similarity slope (lower minus upper)",
             2,
         ),
         (
-            "\ud310\ubcc4 (AUROC)",
-            "\ud310\ubcc4 \uae30\uc6b8\uae30(\uc0c1\uc704\u2212\ud558\uc704 AUROC)",
+            "discrimination (AUROC)",
+            "discrimination slope (upper minus lower AUROC)",
             4,
         ),
     ):
@@ -1088,16 +1099,16 @@ for d in DS:
                 lab,
                 fm(r.ece_ratio),
                 "[%s, %s]" % (fm(r.ratio_lo), fm(r.ratio_hi)),
-                # FLAT 은 문서에서 ** 를 지운 사본이므로 기대값에도 쓰지 않는다
-                "\uc608 \u2014 \uc8fc\uc7a5 \ubd88\uac00" if inc else "\uc544\ub2c8\uc624",
+                # FLAT is a copy of the document with ** removed, so it is not used in the expected value either
+                "yes - no claim possible" if inc else "no",
             ],
             "\u00a721.1 %s %s" % (d, lab),
         )
 
 
-# §21.2 AD 필터
+# §21.2 the AD filter
 def _p0(x):
-    return "%.1f%%" % x  # 보고서는 pct1 로 소수 1자리를 쓴다
+    return "%.1f%%" % x  # The report uses pct1 for one decimal place
 
 
 def _f3(x):
@@ -1119,47 +1130,45 @@ for _, r in adf.iterrows():
     )
 
 
-# ---- §15 다중비교 보정 (2026-10-19 추가) --------------------------------
-# Major 2 의 핵심이 이 표의 q 값이다(DICTrank R3 가 유의성을 잃는 지점).
-# 그런데 셀 단위 대조에서 빠져 있었다. 전수 대조를 추가한다.
+# ---- §15 multiple-comparison correction (added 2026-10-19) --------------
+# The core of Major 2 is this table's q values (the point where DICTrank R3 loses significance).
+# And it was missing from the cell-by-cell check. An exhaustive comparison is added.
 mc = cv("multiple_comparison_correction.csv")
 for fam in ("1_primary", "2_prevalence_control", "3_exploratory_subgroup"):
     g = mc[mc.family == fam]
     for _, r in g.sort_values("p").iterrows():
-        # make_report.py 와 같은 라벨 치환을 적용한다
+        # The same label substitution as make_report.py is applied
         _tn = str(r.test).replace(
-            "ATC L(\ud56d\uc885\uc591)", "ATC L(\ud56d\uc885\uc591\u00b7\uba74\uc5ed\uc870\uc808)"
+            "ATC L (antineoplastic)", "ATC L (antineoplastic and immunomodulating)"
         )
         rowstr(
             [str(r.dataset), _tn, f4(r.p), f4(r.q_BH)],
             "\u00a715 %s %s %s" % (fam, r.dataset, str(r.test)[:24]),
         )
-# 가족별 유의 건수도 대조한다 (제목 줄에 박혀 있다)
+# The significant counts per family are compared too (they are in the heading line)
 for fam, lab in (
-    ("1_primary", "1\uad70"),
-    ("2_prevalence_control", "2\uad70"),
-    ("3_exploratory_subgroup", "3\uad70"),
+    ("1_primary", "family 1"),
+    ("2_prevalence_control", "family 2"),
+    ("3_exploratory_subgroup", "family 3"),
 ):
     g = mc[mc.family == fam]
     n_sig, n_all = int(g.significant_after_FDR.sum()), len(g)
     cell(
-        "(n = %d) \u2192 %d/%d \uc720\uc758" % (n_all, n_sig, n_all),
-        "\u00a715 %s \uc720\uc758\uac74\uc218" % fam,
+        "(n = %d) -> %d/%d significant" % (n_all, n_sig, n_all),
+        "\u00a715 %s significant count" % fam,
     )
 
-# ---- §13 공변량 이동 정량 (2026-10-19 추가) -----------------------------
+# ---- §13 covariate-shift quantification (added 2026-10-19) --------------
 sq = cv("shift_quantification.csv")
 for _, r in sq.iterrows():
     cell(
         f4(r.random_split_era_auc),
-        "\u00a713 %s \ubb34\uc791\uc704\ubd84\ud560 \uc2dc\ub300AUC" % r.dataset,
+        "\u00a713 %s random-split era AUC" % r.dataset,
     )
-    cell(
-        f4(r.era_auc_desc_only), "\u00a713 %s \uae30\uc220\uc790\ub9cc \uc2dc\ub300AUC" % r.dataset
-    )
+    cell(f4(r.era_auc_desc_only), "\u00a713 %s descriptors-only era AUC" % r.dataset)
 
 
-# ---- §22 결정곡선 / §23 클래스 가중 / §24 라벨 역치 (2026-10-19) --------
+# ---- §22 decision curve / §23 class weighting / §24 label threshold (2026-10-19) --------
 dc = cv("decision_curve.csv")
 for d in DS:
     g = dc[dc.dataset == d]
@@ -1200,7 +1209,7 @@ for _, r in lt[lt.setting.str.startswith("T")].iterrows():
             sg(r.rate_test - r.rate_train),
             f4(r.ece),
         ],
-        "\u00a724 \uae30\ubcf8 %s %s" % (r.dataset, r.label_def),
+        "\u00a724 base %s %s" % (r.dataset, r.label_def),
     )
 for d in DS:
     for ld in lt[lt.dataset == d].label_def.unique():
@@ -1219,13 +1228,13 @@ for d in DS:
                 f2(v[2]),
                 f4(rr["R1"].p_phipson_smyth.iloc[0]),
                 f4(rr["R3"].p_phipson_smyth.iloc[0]),
-                "\uc608" if all(x > 1 for x in v) else "\uc544\ub2c8\uc624",
-                "\uc608" if mono else "\uc544\ub2c8\uc624",
+                "yes" if all(x > 1 for x in v) else "no",
+                "yes" if mono else "no",
             ],
-            "\u00a724 \ube44\uc728 %s %s" % (d, ld),
+            "\u00a724 ratio %s %s" % (d, ld),
         )
 
-# ---------------------------------------------------------------- §9.7 절단별 Brier
+# ---------------------------------------------------------------- §9.7 Brier by cutoff
 bdc = cv("brier_decomposition_cutoff.csv")
 for d in DS:
     for _, r in bdc[bdc.dataset == d].sort_values("cutoff").iterrows():
@@ -1239,50 +1248,50 @@ for d in DS:
                 "%s → %s" % (f4(r.brier_random_mean), f4(r.brier_temporal)),
                 p1(r.pct_from_reliability),
             ],
-            "§9.7 %s 절단 %d" % (d, int(r.cutoff)),
+            "§9.7 %s cutoff %d" % (d, int(r.cutoff)),
         )
 
-# ---------------------------------------------------------------- §13.1 보조 순열
+# ---------------------------------------------------------------- §13.1 supporting permutation
 mep = cv("matched_n_era_permutation.csv")
 for d in DS:
     r = mep[mep.dataset == d].iloc[0]
-    cell(f4(r.era_auc), "§13.1 보조 %s 시대 AUC" % d)
-    cell(f4(r.null_mean), "§13.1 보조 %s 귀무 평균" % d)
-    cell(f2(r.z), "§13.1 보조 %s z" % d)
+    cell(f4(r.era_auc), "§13.1 supporting %s era AUC" % d)
+    cell(f4(r.null_mean), "§13.1 supporting %s null mean" % d)
+    cell(f2(r.z), "§13.1 supporting %s z" % d)
 
-# ---------------------------------------------------------------- §25 상수 예측기
+# ---------------------------------------------------------------- §25 constant predictor
 tb = cv("trivial_baseline.csv")
 _LAB = {
-    "M.": "모델 (XGBoost)",
-    "C0.": "C0. 상수 = 학습군 양성률",
-    "C1.": "C1. 상수 = 0.5",
-    "C2.": "C2. 상수 = 검증군 양성률 (oracle)",
+    "M.": "model (XGBoost)",
+    "C0.": "C0. constant = training positive rate",
+    "C1.": "C1. constant = 0.5",
+    "C2.": "C2. constant = held-out positive rate (oracle)",
 }
 for d in DS:
     for pref in ("M.", "C0.", "C1.", "C2."):
         t = tb[
-            (tb.dataset == d) & (tb.split == "시간분할") & (tb.predictor.str.startswith(pref))
+            (tb.dataset == d) & (tb.split == "time split") & (tb.predictor.str.startswith(pref))
         ].iloc[0]
         r = tb[
-            (tb.dataset == d) & (tb.split == "무작위분할") & (tb.predictor.str.startswith(pref))
+            (tb.dataset == d) & (tb.split == "random split") & (tb.predictor.str.startswith(pref))
         ].iloc[0]
         rowstr(
             [_LAB[pref], f4(t.brier), sg(t.bss_vs_C0), f4(t.ece), f4(r.brier), sg(r.bss_vs_C0)],
             "§25 %s %s" % (d, pref),
         )
-    m = tb[(tb.dataset == d) & (tb.split == "시간분할") & (tb.predictor.str.startswith("M."))].iloc[
-        0
-    ]
-    cell(f4(m.auroc), "§25 %s 시간분할 AUROC" % d)
+    m = tb[
+        (tb.dataset == d) & (tb.split == "time split") & (tb.predictor.str.startswith("M."))
+    ].iloc[0]
+    cell(f4(m.auroc), "§25 %s time-split AUROC" % d)
     cell(f4(m.rel), "§25 %s reliability" % d)
     cell(f4(m.res), "§25 %s resolution" % d)
 
-# ---------------------------------------------------------------- §25.1 재보정 BSS
+# ---------------------------------------------------------------- §25.1 recalibration BSS
 rec25 = cv("recalibration_results.csv")
 _c0 = {
     d: float(
         tb[
-            (tb.dataset == d) & (tb.split == "시간분할") & (tb.predictor.str.startswith("C0."))
+            (tb.dataset == d) & (tb.split == "time split") & (tb.predictor.str.startswith("C0."))
         ].brier.iloc[0]
     )
     for d in DS
@@ -1291,11 +1300,11 @@ for d in DS:
     for _, r in rec25[rec25.dataset.str.startswith(d)].iterrows():
         _bss = 1.0 - float(r.Brier) / _c0[d]
         rowstr(
-            [d, str(r.method), f4(r.Brier), sg(_bss), "예" if _bss > 0 else "아니오"],
+            [d, str(r.method), f4(r.Brier), sg(_bss), "yes" if _bss > 0 else "no"],
             "§25.1 %s %s" % (d, str(r.method)[:2]),
         )
 
-# ---------------------------------------------------------------- §26 배율 신뢰구간
+# ---------------------------------------------------------------- §26 ratio confidence intervals
 ri = cv("ratio_intervals.csv")
 for d in DS:
     for _, r in ri[ri.dataset == d].iterrows():
@@ -1308,38 +1317,40 @@ for d in DS:
                 "[%s, %s]" % (f2(r.ratio_lo), f2(r.ratio_hi)),
                 "[%s, %s]" % (f2(r.ratio_lo_numonly), f2(r.ratio_hi_numonly)),
                 "[%s, %s]" % (sg(r.diff_lo), sg(r.diff_hi)),
-                "예" if bool(r.excludes_one) else "아니오",
+                "yes" if bool(r.excludes_one) else "no",
             ],
             "§26 %s %s" % (d, str(r.control)[:2]),
         )
     _r3 = ri[(ri.dataset == d) & (ri.control.str.startswith("R3"))].iloc[0]
-    cell("%s [%s, %s]" % (f2(_r3.ece_ratio), f2(_r3.ratio_lo), f2(_r3.ratio_hi)), "§1 17번 %s" % d)
+    cell(
+        "%s [%s, %s]" % (f2(_r3.ece_ratio), f2(_r3.ratio_lo), f2(_r3.ratio_hi)), "§1 row 17 %s" % d
+    )
 
-# ---------------------------------------------------------------- §1 16번
+# ---------------------------------------------------------------- §1 row 16
 rowstr(
     [
         "16",
-        "시간분할 Brier, 모델 대 상수(학습군 양성률) — BSS",
+        "time-split Brier, model against a constant (the training positive rate) - BSS",
         sg(
             tb[
                 (tb.dataset == "DILIrank")
-                & (tb.split == "시간분할")
+                & (tb.split == "time split")
                 & (tb.predictor.str.startswith("M."))
             ].bss_vs_C0.iloc[0]
         ),
         sg(
             tb[
                 (tb.dataset == "DICTrank")
-                & (tb.split == "시간분할")
+                & (tb.split == "time split")
                 & (tb.predictor.str.startswith("M."))
             ].bss_vs_C0.iloc[0]
         ),
         "§25",
     ],
-    "§1 16번 행",
+    "§1 row 16",
 )
 
-# ---------------------------------------------------------------- §27 지표 비의존성
+# ---------------------------------------------------------------- §27 metric independence
 cm27 = cv("calibration_metrics.csv")
 for d in DS:
     for _, r in cm27[cm27.dataset == d].iterrows():
@@ -1374,21 +1385,21 @@ for d in DS:
             "§27.1 %s %s" % (d, str(r.control)[:2]),
         )
     _r3 = cmr27[(cmr27.dataset == d) & (cmr27.control.str.startswith("R3"))].iloc[0]
-    cell("%s배" % f2(_r3.ece_debiased_ratio), "§1 18번 %s" % d)
+    cell("%s" % f2(_r3.ece_debiased_ratio), "§1 row 18 %s" % d)
     _t = cm27[(cm27.dataset == d) & (cm27.arm.str.startswith("T"))].iloc[0]
-    cell(f4(_t.ece_null_p975), "§27 %s 귀무 97.5" % d)
-    cell(f4(_t.ece_null_mean), "§27 %s 귀무 평균" % d)
+    cell(f4(_t.ece_null_p975), "§27 %s null 97.5" % d)
+    cell(f4(_t.ece_null_mean), "§27 %s null mean" % d)
 
-# ---------------------------------------------------------------- §28 하이퍼파라미터
+# ---------------------------------------------------------------- §28 hyperparameters
 hp28 = cv("hparam_sensitivity.csv")
 hpc28 = cv("hparam_sensitivity_ctrl.csv")
 for d in DS:
     g = hp28[hp28.dataset == d]
     f = g[g.is_fixed].iloc[0]
     for crit, r in (
-        ("내부 log loss", g.loc[g.inner_logloss.idxmin()]),
-        ("내부 ECE", g.loc[g.inner_ece.idxmin()]),
-        ("내부 AUROC", g.loc[g.inner_auroc.idxmax()]),
+        ("inner log loss", g.loc[g.inner_logloss.idxmin()]),
+        ("inner ECE", g.loc[g.inner_ece.idxmin()]),
+        ("inner AUROC", g.loc[g.inner_auroc.idxmax()]),
     ):
         rowstr(
             [
@@ -1402,8 +1413,8 @@ for d in DS:
             "§28.1 %s %s" % (d, crit),
         )
     rowstr(
-        [d, "(고정, 논문)", "`%s`" % f.config, f4(f.temporal_ece), f4(f.temporal_auroc), "—"],
-        "§28.1 %s 고정" % d,
+        [d, "(fixed, the paper)", "`%s`" % f.config, f4(f.temporal_ece), f4(f.temporal_auroc), "—"],
+        "§28.1 %s fixed" % d,
     )
     for _, r in hpc28[hpc28.dataset == d].iterrows():
         rowstr(
@@ -1420,9 +1431,9 @@ for d in DS:
             "§28.2 %s %s" % (d, r.arm),
         )
 for col, lab in (
-    ("max_depth", "트리 깊이"),
-    ("n_estimators", "나무 수"),
-    ("learning_rate", "학습률"),
+    ("max_depth", "tree depth"),
+    ("n_estimators", "number of trees"),
+    ("learning_rate", "learning rate"),
     ("min_child_weight", "min_child_weight"),
 ):
     for v in sorted(hp28[col].unique()):
@@ -1436,7 +1447,7 @@ for col, lab in (
             "§28.3 %s %g" % (col, v),
         )
 
-# ---------------------------------------------------------------- §29 처방 검정력
+# ---------------------------------------------------------------- §29 remedy power
 rp29 = cv("remedy_power.csv")
 for d in DS:
     for _, r in rp29[rp29.dataset == d].iterrows():
@@ -1453,7 +1464,7 @@ for d in DS:
             ],
             "§29 %s %s" % (d, str(r.remedy)[:2]),
         )
-    cell(f4(rp29[rp29.dataset == d].gap_to_control.iloc[0]), "§29 %s 간격" % d)
+    cell(f4(rp29[rp29.dataset == d].gap_to_control.iloc[0]), "§29 %s gap" % d)
 rpa29 = cv("remedy_power_ad.csv")
 for d in DS:
     for _, r in rpa29[rpa29.dataset == d].iterrows():
@@ -1471,7 +1482,7 @@ for d in DS:
             "§29.3 %s %.1f" % (d, r.drop_frac),
         )
 
-# ---------------------------------------------------------------- §30 공변량이동 가중
+# ---------------------------------------------------------------- §30 covariate-shift weighting
 csw30 = cv("covariate_shift_weighting.csv")
 for d in DS:
     for _, r in csw30[(csw30.dataset == d) & (csw30.kind == "outer")].iterrows():
@@ -1497,7 +1508,7 @@ for d in DS:
             "§30.2 %s %s" % (d, r.control),
         )
 
-# ---------------------------------------------------------------- §31 격자 R3
+# ---------------------------------------------------------------- §31 grid R3
 g331 = cv("grid_r3.csv")
 for d in DS:
     for _, r in g331[g331.dataset == d].iterrows():
@@ -1514,11 +1525,11 @@ for d in DS:
             "§31 %s %s/%s" % (d, r.rep, r.model),
         )
 for m, g in g331.groupby("model"):
-    rowstr(["모델 %s" % m, f2(g.r3_ece_ratio.median())], "§31 모델 %s" % m)
+    rowstr(["model %s" % m, f2(g.r3_ece_ratio.median())], "§31 model %s" % m)
 for m, g in g331.groupby("rep"):
-    rowstr(["표현 %s" % m, f2(g.r3_ece_ratio.median())], "§31 표현 %s" % m)
+    rowstr(["representation %s" % m, f2(g.r3_ece_ratio.median())], "§31 representation %s" % m)
 
-# ---------------------------------------------------------------- §32 지평별 배율
+# ---------------------------------------------------------------- §32 ratio by horizon
 hz32 = cv("horizon_ratio.csv")
 for d in DS:
     g = hz32[hz32.dataset == d].sort_values("year_from")
@@ -1556,10 +1567,10 @@ for d in DS:
                 / 2
             ),
         ],
-        "§32.1 %s 추세" % d,
+        "§32.1 %s trend" % d,
     )
 
-# ---------------------------------------------------------------- §33 이동량 맞춤
+# ---------------------------------------------------------------- §33 shift matched
 sm233 = cv("shift_matched_v2.csv")
 sm2m33 = cv("shift_matched_v2_matched.csv")
 for d in DS:
@@ -1591,7 +1602,7 @@ for d in DS:
             "§33.1 %s %s" % (d, ax),
         )
 
-# ---------------------------------------------------------------- §29.5 기준 스윕
+# ---------------------------------------------------------------- §29.5 threshold sweep
 uts29 = cv("useful_threshold_sweep.csv")
 for _, r in uts29.iterrows():
     rowstr(
@@ -1599,15 +1610,15 @@ for _, r in uts29.iterrows():
             str(r.dataset),
             str(r.remedy),
             str(r.deployable),
-            "기준 무관" if bool(r.u_independent) else "%.3f" % r.u_star,
+            "threshold-independent" if bool(r.u_independent) else "%.3f" % r.u_star,
             "(%s)" % r.verdict_at_ref,
         ],
         "§29.5 %s %s" % (r.dataset, str(r.remedy)[:2]),
     )
 utg29 = cv("useful_threshold_grid.csv")
 for _, r in utg29.iterrows():
-    # 본문 기준 행에는 " ← 본문" 표시가 붙는다
-    _mk = " ← 본문" if abs(float(r.useful) - 0.25) < 1e-9 else ""
+    # The text's threshold row carries a " <- the text" marker
+    _mk = " <- the text" if abs(float(r.useful) - 0.25) < 1e-9 else ""
     rowstr(
         [
             "%.0f%%" % (r.useful * 100),
@@ -1616,16 +1627,16 @@ for _, r in utg29.iterrows():
             "%d" % int(r.n_na),
             "%d%s" % (int(r.n_da), _mk),
         ],
-        "§29.5 기준 %.0f%%" % (r.useful * 100),
+        "§29.5 threshold %.0f%%" % (r.useful * 100),
     )
 
-# ---------------------------------------------------------------- §10.3 추정량 9종
+# ---------------------------------------------------------------- §10.3 nine estimators
 pe2_10 = cv("prior_estimation_v2.csv")
 for d in DS:
     for _, r in pe2_10[pe2_10.dataset == d].iterrows():
         if r.pi_hat != r.pi_hat:
             continue
-        # FLAT 은 ** 를 지우므로 기대값에서도 지운다 (oracle 행의 info_used)
+        # FLAT removes **, so it is removed from the expected value too (the oracle row's info_used)
         rowstr(
             [
                 str(r.estimator),
@@ -1633,14 +1644,14 @@ for d in DS:
                 f4(r.pi_hat),
                 sg(r.pi_err),
                 "[%s, %s]" % (f4(r.pi_lo), f4(r.pi_hi)),
-                "예" if bool(r.covers_true) else "아니오",
+                "yes" if bool(r.covers_true) else "no",
                 f4(r.ece_corrected),
                 p1(r.recovery),
             ],
             "§10.3 %s %s" % (d, str(r.estimator)[:3]),
         )
 
-# ---------------------------------------------------------------- §10.4 임의성 제거
+# ---------------------------------------------------------------- §10.4 arbitrariness removed
 tba10 = cv("tiebreak_averaged.csv")
 rec10c = cv("recalibration_results.csv")
 conf10c = cv("conformal_prediction.csv")
@@ -1665,18 +1676,18 @@ _TBA_N = int(tba10.groupby("dataset").size().min())
 for d in DS:
     g = tba10[tba10.dataset == d]
     QTY = [
-        ("A 무보정 ECE", "ece_A", float(_r10row(d, "A.").ECE), f4),
-        ("A' 보정셋 제외 ECE", "ece_Ap", float(_r10row(d, "A'.").ECE), f4),
+        ("A uncorrected ECE", "ece_A", float(_r10row(d, "A.").ECE), f4),
+        ("A' ECE with the calibration set excluded", "ece_Ap", float(_r10row(d, "A'.").ECE), f4),
         ("B Platt ECE", "ece_B", float(_r10row(d, "B.").ECE), f4),
         ("C Isotonic ECE", "ece_C", float(_r10row(d, "C.").ECE), f4),
-        ("D 사전확률 ECE", "ece_D", float(_r10row(d, "D.").ECE), f4),
-        ("E Oracle 상한 ECE", "ece_E", float(_r10row(d, "E.").ECE), f4),
-        ("B 회복률 (%)", "rec_B", _r10rec(d, "B."), f2),
-        ("C 회복률 (%)", "rec_C", _r10rec(d, "C."), f2),
-        ("D 회복률 (%)", "rec_D", _r10rec(d, "D."), f2),
-        ("conformal 90% 커버리지", "conf90_marginal", _r10cf(d, 0.1), f4),
-        ("conformal 80% 커버리지", "conf80_marginal", _r10cf(d, 0.2), f4),
-        ("AUROC (무보정)", "auroc_A", float(_r10row(d, "A.").AUROC), f4),
+        ("D prior ECE", "ece_D", float(_r10row(d, "D.").ECE), f4),
+        ("E Oracle bound ECE", "ece_E", float(_r10row(d, "E.").ECE), f4),
+        ("B recovery (%)", "rec_B", _r10rec(d, "B."), f2),
+        ("C recovery (%)", "rec_C", _r10rec(d, "C."), f2),
+        ("D recovery (%)", "rec_D", _r10rec(d, "D."), f2),
+        ("conformal 90% coverage", "conf90_marginal", _r10cf(d, 0.1), f4),
+        ("conformal 80% coverage", "conf80_marginal", _r10cf(d, 0.2), f4),
+        ("AUROC (uncorrected)", "auroc_A", float(_r10row(d, "A.").AUROC), f4),
     ]
     for lab, col, ref, fmt in QTY:
         m, sd = float(g[col].mean()), float(g[col].std(ddof=1))
@@ -1696,7 +1707,7 @@ for d in DS:
             ],
             "§10.4 %s %s" % (d, col),
         )
-    # 결론 점검 횟수
+    # the number of conclusion checks
     cell("%d/%d" % (int((g.conf90_marginal < 0.90).sum()), _TBA_N), "§10.4 %s C1" % d)
     cell("%d/%d" % (int((g.rec_B < 100).sum()), _TBA_N), "§10.4 %s C2" % d)
 _p10 = tba10.pivot_table(index="rep", columns="dataset", values="best_any", aggfunc="first")
@@ -1704,8 +1715,8 @@ cell("%d/%d" % (int((_p10["DILIrank"] == _p10["DICTrank"]).sum()), _TBA_N), "§1
 
 # ---------------------------------------------------------------- §11.1 Mondrian
 mdc10 = cv("mondrian_conformal.csv")
-_MA = ["A. 시간분할", "B. 무작위", "C. 무작위+양성률 맞춤"]
-_MM = ["주변형", "Mondrian"]
+_MA = ["A. time split", "B. random", "C. random + positive rate matched"]
+_MM = ["marginal", "Mondrian"]
 
 
 def _mz10(cov, n, tgt):
@@ -1746,7 +1757,7 @@ for d in DS:
                     "§11.1 %s %.2f %s %s" % (d, al, arm[:1], met),
                 )
 
-# §1 요약표 25행
+# §1 summary table row 25
 _m25 = mdc10[
     (mdc10.dataset == "DILIrank")
     & (mdc10.arm.str.startswith("A."))
@@ -1762,15 +1773,15 @@ _m25c = mdc10[
 rowstr(
     [
         "25",
-        "클래스별 보장(Mondrian conformal) 후 음성 클래스 커버리지, 목표 90%",
+        "negative-class coverage after a class-conditional guarantee (Mondrian conformal), 90% target",
         f4(_m25.cov_neg.iloc[0]),
         f4(_m25c.cov_neg.iloc[0]),
         "§11.1",
     ],
-    "§1 요약표 25행",
+    "§1 summary table row 25",
 )
 
-# ---------------------------------------------------------------- §15.2 전수 편입
+# ---------------------------------------------------------------- §15.2 all folded in
 fat10 = cv("fdr_all_tests.csv")
 _fn10 = fat10[fat10.newly_included]
 
@@ -1789,28 +1800,32 @@ for src in ("§11.1", "§12.2", "§13.5", "§18", "§21", "§24"):
             "%d" % len(g),
             "%d" % int(g.sig_F4.astype(bool).sum()),
             _fq10(g.q_F4.min()),
-            "확증 주장에 쓰지 않는다" if src in ("§18", "§21") else "효과크기로 읽는다",
+            (
+                "not used for a confirmatory claim"
+                if src in ("§18", "§21")
+                else "read as an effect size"
+            ),
         ],
         "§15.2 %s" % src,
     )
 rowstr(
     [
-        "합계",
+        "total",
         "%d" % len(_fn10),
         "%d" % int(_fn10.sig_F4.astype(bool).sum()),
         _fq10(_fn10.q_F4.min()),
         "—",
     ],
-    "§15.2 합계",
+    "§15.2 total",
 )
 
-# ---------------------------------------------------------------- §14.3 하위집단 보정
+# ---------------------------------------------------------------- §14.3 subgroup calibration
 sgc10 = cv("subgroup_calibration.csv")
 _sg10 = sgc10[~sgc10.underpowered.astype(bool)]
 _dup10 = set(zip(_sg10.dataset, _sg10.stratum))
 for d in DS:
     for _, r in _sg10[_sg10.dataset == d].iterrows():
-        if r.stratum == "ATC L 대 그외: L" and (d, "ATC L") in _dup10:
+        if r.stratum == "ATC L vs the rest: L" and (d, "ATC L") in _dup10:
             continue
         _ex = (r.ratio_lo > 1) or (r.ratio_hi < 1)
         rowstr(
@@ -1829,7 +1844,7 @@ for d in DS:
             "§14.3 %s %s" % (d, str(r.stratum)[:16]),
         )
 
-# ---------------------------------------------------------------- §10.5 보정기 추가
+# ---------------------------------------------------------------- §10.5 further calibrators
 xc10 = cv("extra_calibrators.csv")
 for d in DS:
     g = xc10[xc10.dataset == d]
@@ -1848,24 +1863,24 @@ for d in DS:
             "§10.5 %s %s" % (d, str(r.calibrator)[:3]),
         )
 
-# ---------------------------------------------------------------- §34 배포 시뮬레이션
+# ---------------------------------------------------------------- §34 deployment simulation
 pq10 = cv("prequential_retraining.csv")
 pqd10 = cv("prequential_retraining_delta.csv")
 _PQA10 = [
-    "P0. 고정 모델",
-    "P1. 해마다 재학습",
-    "P2. 재학습+재보정",
-    "C1. 연도 무작위",
-    "C2. 연도 무작위+양성률 맞춤",
-    "C1r. 연도 무작위+재보정",
-    "C2r. 연도 무작위+양성률 맞춤+재보정",
+    "P0. fixed model",
+    "P1. refit each year",
+    "P2. refit and recalibrate",
+    "C1. year randomised",
+    "C2. year randomised + positive rate matched",
+    "C1r. year randomised + recalibrated",
+    "C2r. year randomised + positive rate matched + recalibrated",
 ]
 for d in DS:
     for arm in _PQA10:
         g = pq10[(pq10.dataset == d) & (pq10.arm == arm)]
         if not len(g):
             continue
-        _sd = "%s (%d회)" % (f4(g.ece.std(ddof=1)), len(g)) if len(g) > 1 else "—"
+        _sd = "%s (%d repeats)" % (f4(g.ece.std(ddof=1)), len(g)) if len(g) > 1 else "—"
         rowstr(
             [
                 d,
@@ -1884,7 +1899,7 @@ for _, r in pqd10.iterrows():
     rowstr(
         [
             str(r.dataset),
-            "%s 대 P0" % str(r.arm).split(". ")[1],
+            "%s against P0" % str(r.arm).split(". ")[1],
             sg(r.delta),
             "[%s, %s]" % (sg(r.delta_lo), sg(r.delta_hi)),
             ("**%s**" % r.verdict).replace("**", "") if r.delta_hi < 0 else str(r.verdict),
@@ -1893,7 +1908,7 @@ for _, r in pqd10.iterrows():
         "§34 ΔECE %s %s" % (r.dataset, str(r.arm).split(".")[0]),
     )
 
-# ---------------------------------------------------------------- §34.1 재학습 주기
+# ---------------------------------------------------------------- §34.1 retraining interval
 rin10 = cv("retrain_interval.csv")
 rind10 = cv("retrain_interval_delta.csv")
 for d in DS:
@@ -1907,13 +1922,13 @@ for d in DS:
             rowstr(
                 [
                     d,
-                    "있음" if rc else "없음",
-                    ("%d년마다" % k) if k else "하지 않음(고정)",
+                    "yes" if rc else "no",
+                    ("every %d years" % k) if k else "never (fixed)",
                     "%d" % int(r.n_refit),
                     f2(r.mean_age),
                     f4(r.ece),
                     f4(r.auroc),
-                    "기준" if not len(q) else sg(q.delta.iloc[0]),
+                    "reference" if not len(q) else sg(q.delta.iloc[0]),
                     (
                         "—"
                         if not len(q)
@@ -1924,7 +1939,7 @@ for d in DS:
                 "§34.1 %s recal=%s k=%d" % (d, rc, k),
             )
 
-# ---------------------------------------------------------------- §29.5 AD 팔
+# ---------------------------------------------------------------- §29.5 AD arms
 utsa10 = cv("useful_threshold_sweep_ad.csv")
 for _, r in utsa10.iterrows():
     rowstr(
@@ -1944,7 +1959,7 @@ for _, r in utsa10.iterrows():
     )
 
 
-# ---- §3.1 결정성·지표 정의 단일성 (2026-10-21) --------------------------
+# ---- §3.1 determinism and a single metric definition (2026-10-21) ------
 def _tf10(col):
     if pd.api.types.is_bool_dtype(col):
         return col
@@ -1953,26 +1968,29 @@ def _tf10(col):
 
 _det = cv("determinism.csv")
 _detx = cv("determinism_cross_process.csv")
-for _lab, _d in (("한 프로세스 안", _det), ("프로세스 간(스레드 고정 해제)", _detx)):
+for _lab, _d in (
+    ("within one process", _det),
+    ("between processes (thread pinning released)", _detx),
+):
     rowstr(
         [
             _lab,
-            "%d개" % len(_d),
+            "%d" % len(_d),
             "%.1e" % float(_d.max_pred_diff.abs().max()),
             "%.1e" % float(_d.ece_diff.abs().max()),
             "%d/%d" % (int(_tf10(_d.within_report_digits).sum()), len(_d)),
         ],
-        "§3.1 결정성 %s" % _lab,
+        "§3.1 determinism %s" % _lab,
     )
 
 _mdup = cv("metric_duplicates.csv")
 for _, r in _mdup.iterrows():
     rowstr(
         ["`%s`" % r.metric, "%d" % int(r.n_defs), "%d" % int(r.n_identical)],
-        "§3.1 복제 정의 %s" % r.metric,
+        "§3.1 duplicate definitions %s" % r.metric,
     )
 
-# ---- §16.4 큐레이션 감사 (2026-10-21) -----------------------------------
+# ---- §16.4 curation audit (2026-10-21) ----------------------------------
 _ya = cv("year_audit.csv")
 _yc = cv("year_corrections.csv")
 _la = cv("label_audit.csv")
@@ -1989,12 +2007,12 @@ for d in DS:
             "%d" % len(g),
             "%d" % int((g.gap > 0).sum()),
             "%d" % int((g.gap >= 5).sum()),
-            "%d년" % int(g.gap.max()),
+            "%d years" % int(g.gap.max()),
             "%d" % int(g.gap.isna().sum()),
             "%d" % int(_tf10(g.after_label_freeze).sum()),
             "%d" % int((_tf10(g.after_label_freeze) & _tf10(g.in_heldout)).sum()),
         ],
-        "§16.4 연도감사 %s" % d,
+        "§16.4 year audit %s" % d,
     )
 
 for _, r in _yc.iterrows():
@@ -2004,14 +2022,14 @@ for _, r in _yc.iterrows():
             r.compound,
             "%d" % int(r.assigned_year),
             "%d" % int(r.suggested_year),
-            "%d년" % (int(r.assigned_year) - int(r.suggested_year)),
+            "%d years" % (int(r.assigned_year) - int(r.suggested_year)),
         ],
-        "§16.4 연도정정 %s" % r.compound,
+        "§16.4 year correction %s" % r.compound,
     )
 
 for d in DS:
     g = _lc[_lc.dataset == d]
-    rowstr([d, "%d" % g["_k"].nunique(), "%d" % len(g)], "§16.4 라벨충돌 %s" % d)
+    rowstr([d, "%d" % g["_k"].nunique(), "%d" % len(g)], "§16.4 label conflict %s" % d)
 
 for d in DS:
     g = _sa[_sa.dataset == d]
@@ -2025,53 +2043,62 @@ for d in DS:
             "%d" % int((g.skel_std != g.skel_raw).sum()),
             "%d" % int(g.pubchem_cid.isna().sum()),
         ],
-        "§16.4 구조감사 %s" % d,
+        "§16.4 structure audit %s" % d,
     )
 
-# 라벨 불일치는 본문 문장 안에 있다 (표가 아니다).
+# The label disagreement is inside a sentence in the body (not in a table).
 cell(
-    "DILIrank %d건 / DICTrank %d건"
+    "%d for DILIrank and %d for DICTrank"
     % (
         int(_tf10(_la[_la.dataset == "DILIrank"].mismatch).sum()),
         int(_tf10(_la[_la.dataset == "DICTrank"].mismatch).sum()),
     ),
-    "§16.4 라벨 불일치 문장",
+    "§16.4 label disagreement sentence",
 )
 
-# ---- §10.5 캐스팅 수정 기록 (2026-10-21) --------------------------------
+# ---- §10.5 record of the cast fix (2026-10-21) --------------------------
 _pf21p = os.path.join(RES, "precision_fix_20261021.csv")
 if os.path.exists(_pf21p):
     _pf21 = cv("precision_fix_20261021.csv")
-    cell("바뀐 칸은 %d개" % len(_pf21), "§10.5 10-21 바뀐 칸 수")
-    cell("바뀌는 것은 %d개" % int(_tf10(_pf21.changes_4dp).sum()), "§10.5 10-21 4자리 변동 수")
-    cell("최대차가 %s 다" % ("%.0e" % float(_pf21.abs_diff.abs().max())), "§10.5 10-21 최대차")
+    cell("%d cells changed across the fix" % len(_pf21), "§10.5 10-21 cells changed")
+    cell(
+        "%d change in the fourth decimal place" % int(_tf10(_pf21.changes_4dp).sum()),
+        "§10.5 10-21 four-digit changes",
+    )
+    cell(
+        "the largest difference is %s" % ("%.0e" % float(_pf21.abs_diff.abs().max())),
+        "§10.5 10-21 largest difference",
+    )
 
-# ---- §13.5 대조군 반복 수가 산문과 결과 파일에서 같은가 (2026-10-21) ----
-# 왜 — 10-20 전체 재실행이 shift_matched_split 을 인자 없이 불러 기본
-# 50회로 떨어뜨렸는데, 산문에는 "200회" 가 손으로 적혀 있었다. 두
-# 검증기 모두 못 잡았다. verify9 는 소수와 정해진 정수 목록만 보고,
-# verify10 은 이 문장을 칸으로 등록하지 않았기 때문이다. 등록한다.
+# ---- §13.5 does the control repeat count agree between the prose and the result file (2026-10-21) ----
+# Why - the 10-20 full re-run called shift_matched_split with no argument and dropped it to the default
+# of 50 repeats, while the prose had "200 repeats" written in by hand. Neither
+# verifier caught it. verify9 looks only at decimals and a fixed list of integers, and
+# verify10 had not registered this sentence as a cell. It is registered now.
 _sm10 = cv("shift_matched_split.csv")
-cell("무작위 대조군 %d회(§8 의 R2 설계)" % int(_sm10.n_rep_valid.max()), "§13.5 대조군 반복 수")
+cell("a random control of %d repeats" % int(_sm10.n_rep_valid.max()), "§13.5 control repeat count")
 
-# ---- §34.2 라벨 지연 민감도 (2026-10-22) -------------------------------
+# ---- §34.2 label-delay sensitivity (2026-10-22) ------------------------
 _pqy = cv("prequential_delay.csv")
 _pqdd = cv("prequential_delay_delta.csv")
 _pqc = cv("prequential_delay_check.csv")
-cell("차가 %s 다" % ("%.2e" % float(_pqc.abs_diff.abs().max())), "§34.2 지연 0 재현 최대차")
+cell(
+    "differ by %s" % ("%.2e" % float(_pqc.abs_diff.abs().max())),
+    "§34.2 delay-0 reproduction largest difference",
+)
 for d in DS:
     g = _pqy[_pqy.dataset == d]
     for dl in sorted(g.delay.unique()):
         r0 = g[(g.delay == dl) & g.arm.str.startswith("P0")].iloc[0]
         r1 = g[(g.delay == dl) & g.arm.str.startswith("P1")].iloc[0]
         r2 = g[(g.delay == dl) & g.arm.str.startswith("P2")].iloc[0]
-        q = _pqdd[(_pqdd.dataset == d) & (_pqdd.delay == dl) & (_pqdd.vs == "P0. 고정 모델")]
+        q = _pqdd[(_pqdd.dataset == d) & (_pqdd.delay == dl) & (_pqdd.vs == "P0. fixed model")]
         a1 = q[q.arm.str.startswith("P1")].iloc[0]
         a2 = q[q.arm.str.startswith("P2")].iloc[0]
         rowstr(
             [
                 d,
-                "%d년" % int(dl),
+                "%d years" % int(dl),
                 f4(r0.ece),
                 f4(r1.ece),
                 f4(r2.ece),
@@ -2080,26 +2107,26 @@ for d in DS:
                     sg(a1.dece),
                     sg(a1.lo),
                     sg(a1.hi),
-                    "" if bool(a1.excludes_zero) else " (0 포함)",
+                    "" if bool(a1.excludes_zero) else " (contains 0)",
                 ),
                 "%s [%s, %s]%s"
                 % (
                     sg(a2.dece),
                     sg(a2.lo),
                     sg(a2.hi),
-                    "" if bool(a2.excludes_zero) else " (0 포함)",
+                    "" if bool(a2.excludes_zero) else " (contains 0)",
                 ),
             ],
-            "§34.2 %s 지연 %d년" % (d, int(dl)),
+            "§34.2 %s delay %d years" % (d, int(dl)),
         )
 
-print("verify10 — 셀 단위 대조 (CSV → 문서 방향)")
-print("  대조한 행·칸: %d개" % n_cells)
+print("verify10 - cell-by-cell check (CSV -> document direction)")
+print("  rows and cells compared: %d" % n_cells)
 if not fails:
     io.open(os.path.join(RES, "verify10_cells.txt"), "w", encoding="utf-8").write("%d\n" % n_cells)
-print("실패 %d건" % len(fails))
+print("%d failures" % len(fails))
 for x in fails[:40]:
     print("  X", x)
 if len(fails) > 40:
-    print("  ... 그 외 %d건" % (len(fails) - 40))
+    print("  ... and %d others" % (len(fails) - 40))
 sys.exit(1 if fails else 0)

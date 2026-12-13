@@ -1,51 +1,57 @@
-r"""이동량을 맞춘 비시간 분할 — 한계 18번을 닫는다.
+r"""Shift-matched non-temporal splits - closing limitation 18.
 
-왜 필요한가 (한계가 스스로 적어놓은 숙제)
----------------------------------------
-§13.5 는 시간이 아닌 축(분자량·logP·지문 군집)으로 분할을 만들어 "이동이
-크면 보정이 더 무너지는가" 를 물었다. 그런데 그 축들이 모델 입력에 들어 있어
-이동 AUC 가 0.98–1.00 으로 포화했다. 시간분할의 이동 AUC 는 0.6835 /
-0.7917 이므로 비교 대상의 이동량이 전혀 맞지 않는다. 그래서 §13.5 는
-"이동을 더 크게 줘도 붕괴가 더 커지지 않는다" 까지만 말하고, 정작 묻고 싶은
-"같은 이동량에서 시간분할만 더 심한가" 는 답하지 못했다. 한계 18번이
-그것이고, 해법도 거기 적혀 있다 — 이동량을 맞춘 대조군을 다시 설계하라.
+Why this is needed (the homework the limitation set itself)
+-----------------------------------------------------------
+§13.5 built splits along non-temporal axes (molecular weight, logP,
+fingerprint clusters) and asked whether more shift breaks calibration more.
+But those axes are in the model's input, so the shift AUC saturated at
+0.98-1.00, while the time split's is 0.6835 / 0.7917. The amounts of shift
+simply do not match. So §13.5 could say only that more shift does not break
+calibration further, and could not answer the question it wanted - whether
+the time split is worse at the same amount of shift. That is limitation 18,
+and the remedy is written there too: redesign the control to match the shift.
 
-설계 — 축을 숨기는 게 아니라 이동량을 조절한다
---------------------------------------------
-모델 입력에 없는 축을 찾는 방식은 막다른 길이다. 지문은 분자 크기·극성과
-상관되므로 어떤 물리화학적 축을 써도 입력에서 완전히 숨길 수 없다.
+Design - not hiding the axis, but tuning the amount of shift
+-------------------------------------------------------------
+Looking for an axis outside the model's input is a dead end. Fingerprints
+correlate with molecular size and polarity, so no physicochemical axis can
+be hidden from the input entirely.
 
-그래서 반대로 간다 — 이동량을 연속적으로 조절해 시간분할과 같게 맞춘다.
+So it goes the other way: the amount of shift is tuned continuously to match
+the time split.
 
-  alpha = 0  순수 무작위 분할 (이동 AUC 약 0.5)
-  alpha = 1  축 극단 분할 (이동 AUC 약 1.0, = §13.5)
-  그 사이    각 분자를 확률 alpha 로 축 순서에 따라, 1-alpha 로 무작위로 배정
+  alpha = 0  a pure random split (shift AUC about 0.5)
+  alpha = 1  the extreme of the axis (shift AUC about 1.0, = §13.5)
+  between    each molecule is assigned by the axis order with probability
+             alpha and at random with probability 1-alpha
 
-alpha 를 훑으면 이동 AUC 가 0.5 에서 1.0 까지 연속으로 올라간다. 그중
-시간분할의 이동 AUC 와 가장 가까운 alpha\* 를 고르고, 그 분할의 ECE 를
-시간분할 ECE 와 비교한다.
+Sweeping alpha raises the shift AUC continuously from 0.5 to 1.0. The
+alpha* closest to the time split's shift AUC is chosen and that split's ECE
+is compared with the time split's.
 
-교란을 막는 두 가지
-------------------
-  (1) 검증군 크기와 양성률을 시간분할과 같게 맞춘다. §19 가 보인 대로
-      양성률 격차만으로도 ECE 는 움직인다. 맞추지 않으면 비교가 성립하지 않는다.
-  (2) 학습군 양성률도 맞춘다. 즉 R3 와 같은 양측 통제 위에서 비교한다.
-      그러면 시간분할과 다른 것은 분할 축 하나뿐이다.
+Two controls against confounding
+--------------------------------
+  (1) The held-out size and positive rate are matched to the time split. As
+      §19 showed, a difference in positive rate alone moves ECE; without
+      matching, the comparison does not hold.
+  (2) The training positive rate is matched too, so the comparison sits on
+      the same two-sided control as R3. The only remaining difference from
+      the time split is then the axis of the split.
 
-이동 AUC 는 §13.1 과 같은 방식으로 잰다 — 같은 특성, 같은 모델, 분할 라벨에
-대한 교차검증 out-of-fold AUC.
+The shift AUC is measured as in §13.1 - the same features, the same model,
+the out-of-fold cross-validated AUC for the split label.
 
-사용법
+Usage
+-----
+    python src/shift_matched_v2.py                 # 3 axes x 6 alphas x 10 repeats
+    python src/shift_matched_v2.py --reps 20       # steadier
+    python src/shift_matched_v2.py --fresh         # start over
+
+Each (dataset, axis, alpha) is saved as it finishes, so re-running the same
+command after an interruption continues with what is left.
+
+Output
 ------
-    python src/shift_matched_v2.py                 # 축 3종 x alpha 6단 x 10회
-    python src/shift_matched_v2.py --reps 20       # 더 안정적으로
-    python src/shift_matched_v2.py --fresh         # 처음부터 다시
-
-중단되어도 (데이터셋, 축, alpha) 단위로 즉시 저장하므로 같은 명령을 다시
-넣으면 남은 것만 이어서 돈다.
-
-출력
-----
     results/shift_matched_v2.csv
     results/shift_matched_v2_matched.csv
     results/shift_matched_v2_summary.txt
@@ -80,7 +86,7 @@ OUT_M = os.path.join(RES, "shift_matched_v2_matched.csv")
 PROG = os.path.join(RES, "shift_matched_v2_progress.txt")
 
 ALPHAS = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
-N_FOLD_SHIFT = 3  # 이동 AUC 교차검증 (비용 때문에 3겹)
+N_FOLD_SHIFT = 3  # cross-validation for the shift AUC (3 folds, for cost)
 N_BOOT = 2000
 TOL = 5e-4
 
@@ -99,11 +105,11 @@ def append_row(row, path):
 
 
 def done_set(path, keys):
-    """이미 끝난 설정의 키 집합.
+    """The set of keys already finished.
 
-    2026-10-20: alpha 를 "%.3f" 로 저장하는데 pandas 가 그 열을 수치로 읽어
-    astype(str) 하면 "0.400" 이 "0.4" 가 되어 재개가 작동하지 않았다.
-    수치로 읽히는 열은 다시 같은 형식으로 포맷해 맞춘다.
+    2026-10-20: alpha is saved as "%.3f", but pandas reads the column as a
+    number and astype(str) turned "0.400" into "0.4", so resuming did not
+    work. A column read as a number is reformatted the same way to match.
     """
     if not os.path.exists(path):
         return set()
@@ -124,7 +130,7 @@ def done_set(path, keys):
 
 
 def shift_auc(X, lab, seed=S.SEED):
-    """§13.1 과 같은 방식 — 분할 라벨에 대한 OOF AUC. 라벨 y 는 쓰지 않는다."""
+    """As in §13.1 - the OOF AUC for the split label. The label y is not used."""
     lab = np.asarray(lab, dtype=int)
     if len(np.unique(lab)) < 2:
         return float("nan")
@@ -137,25 +143,25 @@ def shift_auc(X, lab, seed=S.SEED):
 
 
 def axes(X, df):
-    """분할 축 3종. 값이 큰 쪽이 '검증군' 이 된다."""
-    desc = X[:, -6:]  # featurize 가 뒤에 붙이는 기술자 6종
+    """The three split axes. The larger values become the held-out set."""
+    desc = X[:, -6:]  # the six descriptors featurize appends
     r = np.random.default_rng(S.SEED)
-    # 무작위 방향: 지문 공간의 임의 선형결합. 어떤 물리화학적 해석도 없다.
+    # the random direction: an arbitrary linear combination of fingerprint space, with no physicochemical reading.
     v = r.normal(size=X.shape[1])
     v = v / np.linalg.norm(v)
     return {
-        "A1. 분자량": desc[:, 0],
+        "A1. molecular weight": desc[:, 0],
         "A2. logP": desc[:, 1],
-        "A3. 무작위 방향": X.astype(float) @ v,
+        "A3. random direction": X.astype(float) @ v,
     }
 
 
 def blended_split(score, n_test, alpha, r):
-    """alpha 로 축 순서와 무작위 배정을 섞는다.
+    """Blend the axis order with a random assignment through alpha.
 
-    각 분자에 점수 = alpha * (축 순위) + (1-alpha) * (무작위 순위) 를 주고
-    상위 n_test 개를 검증군으로 뽑는다. alpha=0 이면 순수 무작위,
-    alpha=1 이면 축 극단이다.
+    Each molecule gets a score of alpha * (axis rank) + (1-alpha) *
+    (random rank) and the top n_test become the held-out set. alpha=0 is a
+    pure random split and alpha=1 the extreme of the axis.
     """
     n = len(score)
     rank_axis = np.argsort(np.argsort(score)) / max(n - 1, 1)
@@ -168,7 +174,7 @@ def blended_split(score, n_test, alpha, r):
 
 
 def run(name, fn, reps, done):
-    # ALPHAS 는 main 에서 --alphas 로 바뀔 수 있다
+    # ALPHAS can be overridden from main with --alphas
     df = S.load(os.path.join(PROC, fn))
     X = S.featurize(df["smiles"].tolist())
     y = df["y"].values
@@ -177,7 +183,7 @@ def run(name, fn, reps, done):
     n_test = len(te0)
     rate_te, rate_tr = float(y[te0].mean()), float(y[tr0].mean())
 
-    # 기준점 — 시간분할
+    # the reference - the time split
     m0 = S.make_model().fit(X[tr0], y[tr0])
     p0 = m0.predict_proba(X[te0])[:, 1]
     ece_T = S.ece(y[te0], p0)
@@ -185,29 +191,32 @@ def run(name, fn, reps, done):
 
     log("=" * 124)
     log(
-        "%s   학습 %d / 검증 %d   시간분할 ECE %.4f   이동 AUC %.4f (%d겹)"
+        "%s   train %d / held out %d   time-split ECE %.4f   shift AUC %.4f (%d folds)"
         % (name, len(tr0), n_test, ece_T, auc_T, N_FOLD_SHIFT)
     )
-    log("  목표: 이동 AUC 를 %.4f 에 맞춘 비시간 분할을 만들어 ECE 를 비교한다." % auc_T)
+    log(
+        "  the goal: build a non-temporal split whose shift AUC is %.4f and compare the ECE."
+        % auc_T
+    )
     log("=" * 124)
 
     AX = axes(X, df)
     log(
         "%-16s %7s %10s %10s %10s %8s %8s"
-        % ("축", "alpha", "이동 AUC", "ECE", "AUROC", "검증 n", "양성률")
+        % ("axis", "alpha", "shift AUC", "ECE", "AUROC", "held n", "pos rate")
     )
     log("-" * 124)
 
     for aname, score in AX.items():
         for al in ALPHAS:
             if (name, aname, "%.3f" % al) in done:
-                log("%-16s %7.1f  이미 계산돼 있다 — 건너뜀" % (aname, al))
+                log("%-16s %7.1f  already computed - skipped" % (aname, al))
                 continue
             E, A, NT, RT, AU = [], [], [], [], []
             for i in range(reps):
                 r = np.random.default_rng(S.SEED + i)
                 tr_i, te_i = blended_split(score, n_test, al, r)
-                # 양측 유병률·크기 맞춤 (R3 와 같은 통제)
+                # matched on size and prevalence on both sides (the control of R3)
                 te_i = S.subsample_to_rate(y, te_i, rate_te, r)
                 tr_i = S.subsample_to_rate(y, tr_i, rate_tr, r)
                 if len(np.unique(y[te_i])) < 2 or len(np.unique(y[tr_i])) < 2:
@@ -225,7 +234,7 @@ def run(name, fn, reps, done):
                 NT.append(len(te_i))
                 RT.append(float(y[te_i].mean()))
             if not E:
-                log("%-16s %7.1f  유효 반복 0회 — 건너뜀" % (aname, al))
+                log("%-16s %7.1f  no valid repeats - skipped" % (aname, al))
                 continue
             row = {
                 "dataset": name,
@@ -245,7 +254,7 @@ def run(name, fn, reps, done):
             }
             append_row(row, OUT)
             progress(
-                "%s %s alpha=%.3f 이동AUC %.4f ECE %.4f"
+                "%s %s alpha=%.3f shift AUC %.4f ECE %.4f"
                 % (name, aname, al, row["shift_auc"], row["ece"])
             )
             log(
@@ -265,16 +274,25 @@ def run(name, fn, reps, done):
 
 def judge(reps):
     if not os.path.exists(OUT):
-        log("계산된 설정이 없다 — 중단한다.")
+        log("nothing was computed - stopping.")
         return
     d = pd.read_csv(OUT)
     rows = []
     log("=" * 124)
-    log("이동량을 맞춘 지점에서의 비교")
+    log("comparison at the matched amount of shift")
     log("=" * 124)
     log(
         "%-10s %-16s %7s %10s %10s %10s %10s %-10s"
-        % ("데이터셋", "축", "alpha*", "이동 AUC", "시간 AUC", "맞춤 ECE", "시간 ECE", "판정")
+        % (
+            "dataset",
+            "axis",
+            "alpha*",
+            "shift AUC",
+            "time AUC",
+            "matched ECE",
+            "time ECE",
+            "verdict",
+        )
     )
     log("-" * 124)
     for (ds, ax), g in d.groupby(["dataset", "axis"]):
@@ -282,11 +300,11 @@ def judge(reps):
         ece_T = float(g.ece_temporal.iloc[0])
         k = (g.shift_auc - tgt).abs().idxmin()
         b = g.loc[k]
-        # 맞춤이 실제로 됐는지 — 이동 AUC 차가 0.05 를 넘으면 맞춤 실패다
+        # did the matching work - a shift AUC difference above 0.05 is a failed match
         matched = abs(float(b.shift_auc) - tgt) <= 0.05
-        # 2026-10-20: 전에는 점추정값 대소만 보고 판정했다. 반복간 표준오차를
-        # 넣지 않으면 0.01 차이도 "더 나쁘다" 로 찍힌다. 차이가 2 SE 를
-        # 넘지 않으면 무승부로 적는다.
+        # 2026-10-20: this used to decide on the point estimates alone. Without the
+        # standard error across repeats, a difference of 0.01 printed as 'worse'. A
+        # difference that does not pass 2 SE is recorded as a tie.
         _sd = float(b.ece_sd) if b.ece_sd == b.ece_sd else float("nan")
         _se = (
             _sd / np.sqrt(float(b.n_rep_valid))
@@ -296,13 +314,13 @@ def judge(reps):
         _dif = ece_T - float(b.ece)
         _z = _dif / _se if _se == _se and _se > 0 else float("nan")
         if abs(_z) <= 2.0:
-            verdict = "무승부 (차 %+.4f, %.1f SE)" % (_dif, _z)
+            verdict = "tie (difference %+.4f, %.1f SE)" % (_dif, _z)
         elif _dif > 0:
-            verdict = "시간분할이 더 나쁘다 (%.1f SE)" % _z
+            verdict = "the time split is worse (%.1f SE)" % _z
         else:
-            verdict = "맞춤 분할이 더 나쁘다 (%.1f SE)" % abs(_z)
+            verdict = "the matched split is worse (%.1f SE)" % abs(_z)
         if not matched:
-            verdict = "맞춤 실패 (이동 AUC 차 %.3f)" % abs(float(b.shift_auc) - tgt)
+            verdict = "matching failed (shift AUC difference %.3f)" % abs(float(b.shift_auc) - tgt)
         rows.append(
             {
                 "dataset": ds,
@@ -332,12 +350,12 @@ def judge(reps):
     M = pd.DataFrame(rows)
     M.to_csv(OUT_M, index=False, encoding="utf-8")
     log("")
-    log("[읽는 법] alpha* 는 이동 AUC 가 시간분할에 가장 가까운 지점이다.")
-    log("          그 지점의 ECE 가 시간분할 ECE 보다 **작으면**, 같은 이동량에서")
-    log("          시간분할이 더 심하다는 뜻이다 — §13.5 가 못 했던 비교다.")
+    log("[how to read] alpha* is where the shift AUC is closest to the time split's.")
+    log("              An ECE there **below** the time split's means the time split is")
+    log("              worse at the same amount of shift - the comparison §13.5 could not make.")
     log("")
     ok = M[M.matched]
-    log("  맞춤에 성공한 설정 %d/%d (이동 AUC 차 0.05 이내)" % (len(ok), len(M)))
+    log("  settings where the match succeeded: %d/%d (shift AUC within 0.05)" % (len(ok), len(M)))
     if len(ok):
         _w = int((ok.diff_se_units > 2).sum())
         _tie = (
@@ -347,11 +365,11 @@ def judge(reps):
         )
         _l = int((ok.diff_se_units < -2).sum())
         log(
-            "  그중 시간분할이 2 SE 를 넘어 더 나쁜 설정: **%d/%d** "
-            "(무승부 %d, 반대 %d)" % (_w, len(ok), _tie, _l)
+            "  of those, settings where the time split is worse by more than 2 SE: **%d/%d** "
+            "(%d ties, %d the other way)" % (_w, len(ok), _tie, _l)
         )
         log(
-            "  시간/맞춤 ECE 배율 %.2f–%.2f (중앙값 %.2f)"
+            "  time/matched ECE ratio %.2f-%.2f (median %.2f)"
             % (
                 ok.ece_ratio_T_over_matched.min(),
                 ok.ece_ratio_T_over_matched.max(),
@@ -359,23 +377,25 @@ def judge(reps):
             )
         )
         if _w + _tie == len(ok) and _w > 0:
-            log("  → **같은 이동량에서도 시간분할이 더 심하다. 한계 18번이 닫힌다.**")
-            log("    즉 보정 붕괴는 '이동이 크다' 로만 설명되지 않고 **시간 축에")
-            log("    특정적인 성분**이 있다.")
+            log(
+                "  -> **the time split is worse even at the same amount of shift. Limitation 18 closes.**"
+            )
+            log("    So the calibration collapse is not explained by 'the shift is large' alone;")
+            log("    there is a **component specific to the time axis**.")
         elif _w == 0 and _l == 0:
-            log("  → **이동량을 맞추면 차이가 사라진다.** 그렇다면 보정 붕괴는")
-            log("    이동량의 함수이고 시간 축이 특별하지 않다는 뜻이다. 본문의")
-            log("    서술을 그 방향으로 고쳐야 한다.")
+            log("  -> **matching the shift makes the difference disappear.** The calibration")
+            log("    collapse is then a function of the amount of shift and the time axis is")
+            log("    not special. The text has to be rewritten that way.")
         else:
-            log("  → **축에 따라 갈린다. 본문에 축별로 적어야 한다.**")
+            log("  -> **it depends on the axis. The text has to say so axis by axis.**")
     else:
-        log("  → **어느 축에서도 이동량을 맞추지 못했다.** alpha 격자를 더 촘촘히")
-        log("    하거나 축을 바꿔야 한다. 현재 결과로는 한계 18번을 닫을 수 없다.")
+        log("  -> **no axis matched the amount of shift.** Either the alpha grid needs to be")
+        log("    finer or the axes changed. These results cannot close limitation 18.")
     log("")
     for _, r in M.iterrows():
         log(
-            "  %-10s %-16s alpha* %.1f, 이동 AUC %.4f (목표 %.4f, 차 %+.4f), "
-            "ECE %.4f 대 %.4f"
+            "  %-10s %-16s alpha* %.1f, shift AUC %.4f (target %.4f, difference %+.4f), "
+            "ECE %.4f against %.4f"
             % (
                 r.dataset,
                 r.axis,
@@ -388,7 +408,7 @@ def judge(reps):
             )
         )
     log("")
-    log("저장: %s" % OUT)
+    log("saved: %s" % OUT)
     log("      %s" % OUT_M)
 
 
@@ -399,15 +419,15 @@ def main():
         "--alphas",
         type=str,
         default="",
-        help="alpha 격자를 직접 준다 (예: 0.3,0.4,0.5,0.6,0.7). "
-        "맞춤에 실패했을 때 그 구간만 촘촘히 다시 돌리면 된다 "
-        "— 이미 끝난 설정은 건너뛴다.",
+        help="give the alpha grid directly (for example 0.3,0.4,0.5,0.6,0.7). "
+        "When the match fails, re-running that band more finely is enough "
+        "- the settings already done are skipped.",
     )
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument(
         "--judge-only",
         action="store_true",
-        help="저장된 CSV 로 판정만 다시 찍는다 (모델 적합 없음)",
+        help="reprint the verdict from the saved CSV (no model fitting)",
     )
     a = ap.parse_args()
     global ALPHAS
@@ -417,23 +437,28 @@ def main():
         for p in (OUT, OUT_M):
             if os.path.exists(p):
                 os.remove(p)
-    log("이동량을 맞춘 비시간 분할 — 한계 18번")
-    log("alpha 로 축 순서와 무작위 배정을 섞어 이동 AUC 를 시간분할에 맞춘다.")
+    log("Shift-matched non-temporal splits - limitation 18")
+    log("alpha blends the axis order with a random assignment to match the time split's shift AUC.")
     log(
-        "alpha 격자 %s, 축 3종, 반복 %d회, 이동 AUC %d겹, 시드 %d"
+        "alpha grid %s, 3 axes, %d repeats, shift AUC over %d folds, seed %d"
         % (ALPHAS, a.reps, N_FOLD_SHIFT, S.SEED)
     )
-    log("검증군 크기·양성률과 학습군 양성률을 시간분할에 맞춘다(R3 와 같은 통제).")
+    log(
+        "The held-out size and positive rate and the training positive rate are matched to the time split (the control of R3)."
+    )
     log("")
     done = done_set(OUT, ["dataset", "axis", "alpha"])
     if done:
-        log("이미 끝난 설정 %d개를 건너뛴다 (재개). 처음부터는 --fresh." % len(done))
+        log(
+            "%d settings already done are skipped (resuming). Use --fresh to start over."
+            % len(done)
+        )
         log("")
     if a.judge_only:
-        log("판정만 다시 계산한다 (모델 적합 없음).")
+        log("recomputing the verdict only (no model fitting).")
         log("")
     else:
-        progress("실행 시작 (반복 %d회, 이미 끝난 설정 %d개)" % (a.reps, len(done)))
+        progress("starting (%d repeats, %d settings already done)" % (a.reps, len(done)))
         for name, fn in S.DATASETS:
             run(name, fn, a.reps, done)
     judge(a.reps)

@@ -1,4 +1,4 @@
-절	36
-표	125
-하위절	64
-한계항목	26
+limitation items	26
+sections	36
+subsections	64
+tables	125

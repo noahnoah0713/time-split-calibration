@@ -1,19 +1,19 @@
-라벨 이진화 검수 — 엑셀 원자료에서 분석용 y 까지 역추적
-중간 산출 CSV 는 쓰지 않는다. 원자료를 직접 다시 읽는다.
+Label binarisation audit - tracing y back from the source spreadsheet
+No intermediate CSV is used. The source is read again directly.
 
 ==========================================================================
 DILIrank
 ==========================================================================
 
-[1] 원자료 1336행의 concern 열 분포
+[1] distribution of the concern column over the 1336 source rows
     no             414
     ambiguous      354
     less           351
     most           217
 
-[2] 규칙 적용 결과: 양성 568, 음성 414, 제외 354 (합 1336 / 원자료 1336)
+[2] after applying the rules: 568 positive, 414 negative, 354 removed (total 1336 / 1336 source rows)
 
-[3] SeverityClass x concern 교차표 (모순이 있으면 한 칸에 몰리지 않고 흩어진다)
+[3] SeverityClass against concern (a contradiction scatters rather than concentrating in one cell)
 _tok           ambiguous  less  most   no
 SeverityClass                            
 0                      1    52     0  413
@@ -26,32 +26,32 @@ SeverityClass
 7                     17    24    25    0
 8                     14     6   158    0
 
-[4] 분석 집합 796행과 행 단위 대조 (키: LTKBID)
-    분석집합의 모든 행을 원자료에서 찾음 (고아 0건)
-    y 불일치: 0건 / 대조 가능 796건
+[4] row-by-row comparison with the 796 rows of the analysis set (key: LTKBID)
+    every row of the analysis set was found in the source (no orphans)
+    y disagreements: 0 / 796 comparable
 
-[5] 원자료에서 분석집합까지 줄어든 경로
-    고유 키 1336행
-      - concern 제외(ambiguous 등) 354행
-      = 이진화 대상 982행
-      - 이후 단계에서 탈락 186행
-        (SMILES 확보 실패 / 승인연도 미매칭 / 구조 중복 제거 /
-         탄소 없는 화합물 필터 — 각각은 별도 로그에 기록됨)
-      = 분석집합 796행
+[5] the path from the source to the analysis set
+    distinct keys 1336 rows
+      - removed by concern (ambiguous and the like) 354 rows
+      = eligible for binarisation 982 rows
+      - lost in later stages 186 rows
+        (SMILES lookup failed / approval year unmatched / structural
+         deduplication / carbon-free filter - each has its own log)
+      = analysis set 796 rows
 
 ==========================================================================
 DICTrank
 ==========================================================================
 
-[1] 원자료 1318행의 concern 열 분포
+[1] distribution of the concern column over the 1318 source rows
     less           527
     no             343
     most           341
     ambiguous      107
 
-[2] 규칙 적용 결과: 양성 868, 음성 343, 제외 107 (합 1318 / 원자료 1318)
+[2] after applying the rules: 868 positive, 343 negative, 107 removed (total 1318 / 1318 source rows)
 
-[3] DIC Severity Level x concern 교차표 (모순이 있으면 한 칸에 몰리지 않고 흩어진다)
+[3] DIC Severity Level against concern (a contradiction scatters rather than concentrating in one cell)
 _tok                ambiguous  less  most
 DIC Severity Level                       
 Mild                        0     1     0
@@ -60,46 +60,46 @@ mild                       29   371     9
 moderate                    3    30    79
 severe                     21   121   224
 
-[4] 분석 집합 919행과 행 단위 대조 (키: CompoundName)
-    [주의] 키 중복 — 원자료 26건, 분석집합 0건.
-    중복 키끼리 라벨은 모두 같다 — 첫 행 채택이 안전하다.
-    분석집합의 모든 행을 원자료에서 찾음 (고아 0건)
-    y 불일치: 0건 / 대조 가능 919건
+[4] row-by-row comparison with the 919 rows of the analysis set (key: CompoundName)
+    [note] duplicate keys - 26 in the source, 0 in the analysis set.
+    every duplicate key carries the same label - keeping the first row is safe.
+    every row of the analysis set was found in the source (no orphans)
+    y disagreements: 0 / 919 comparable
 
-[5] 원자료에서 분석집합까지 줄어든 경로
-    원자료 1318행 (키 중복 26행 접음)
-    고유 키 1292행
-      - concern 제외(ambiguous 등) 107행
-      = 이진화 대상 1185행
-      - 이후 단계에서 탈락 266행
-        (SMILES 확보 실패 / 승인연도 미매칭 / 구조 중복 제거 /
-         탄소 없는 화합물 필터 — 각각은 별도 로그에 기록됨)
-      = 분석집합 919행
+[5] the path from the source to the analysis set
+    source 1318 rows (26 folded as duplicate keys)
+    distinct keys 1292 rows
+      - removed by concern (ambiguous and the like) 107 rows
+      = eligible for binarisation 1185 rows
+      - lost in later stages 266 rows
+        (SMILES lookup failed / approval year unmatched / structural
+         deduplication / carbon-free filter - each has its own log)
+      = analysis set 919 rows
 
 --------------------------------------------------------------------------
-[6] DILIrank — 구조 중복 제거로 합쳐진 화합물
+[6] DILIrank - compounds folded together by structural deduplication
 --------------------------------------------------------------------------
-    표준화 통과 882행
-    같은 14자리 키를 갖는 서로 다른 이름: 21그룹 / 42행  -> 중복 제거로 21행 사라짐
-    !! 그중 라벨(y)이 서로 다른 그룹: 1그룹 / 2행
-       합쳐질 때 한쪽 라벨이 버려졌다. 아래를 확인할 것:
+    882 rows passed standardisation
+    different names sharing a 14-character key: 21 groups / 42 rows  -> deduplication removes 21 rows
+    !! of those, groups whose labels (y) differ: 1 groups / 2 rows
+       one label was discarded in the fold. Check these:
              CompoundName   y             _k
       Amphetamine sulfate 1.0 KWTSXDURSIMDCE
 Dextroamphetamine sulfate 0.0 KWTSXDURSIMDCE
 
-       선택지: (a) Methods 에 그대로 밝히고 둔다
-               (b) 해당 쌍을 분석에서 제외한다
-               (c) 27자리 전체 InChIKey 로 중복을 제거한다
-                   (염은 이미 표준화에서 떨어졌으므로 이 경우
-                    입체이성질체만 분리된다. 단 전체 재실행 필요)
+       options: (a) state it in Methods and leave it
+                (b) remove those pairs from the analysis
+                (c) deduplicate on the full 27-character InChIKey
+                    (the salt is already stripped in standardisation, so
+                     this separates stereoisomers only; it needs a full re-run)
 
 --------------------------------------------------------------------------
-[6] DICTrank — 구조 중복 제거로 합쳐진 화합물
+[6] DICTrank - compounds folded together by structural deduplication
 --------------------------------------------------------------------------
-    표준화 통과 1057행
-    같은 14자리 키를 갖는 서로 다른 이름: 91그룹 / 203행  -> 중복 제거로 112행 사라짐
-    !! 그중 라벨(y)이 서로 다른 그룹: 13그룹 / 34행
-       합쳐질 때 한쪽 라벨이 버려졌다. 아래를 확인할 것:
+    1057 rows passed standardisation
+    different names sharing a 14-character key: 91 groups / 203 rows  -> deduplication removes 112 rows
+    !! of those, groups whose labels (y) differ: 13 groups / 34 rows
+       one label was discarded in the fold. Check these:
                     CompoundName   y             _k
          PENICILLIN G BENZATHINE 1.0 JGSARLDLIJGVTE
           PENICILLIN G POTASSIUM 1.0 JGSARLDLIJGVTE
@@ -136,20 +136,20 @@ Indium In-111 Pentetate Disodium 0.0 QPCDCPDFJACHGM
               Diatrizoate Sodium 1.0 YVPYQUNUQOZFHG
            diatrizoate meglumine 0.0 YVPYQUNUQOZFHG
 
-       선택지: (a) Methods 에 그대로 밝히고 둔다
-               (b) 해당 쌍을 분석에서 제외한다
-               (c) 27자리 전체 InChIKey 로 중복을 제거한다
-                   (염은 이미 표준화에서 떨어졌으므로 이 경우
-                    입체이성질체만 분리된다. 단 전체 재실행 필요)
+       options: (a) state it in Methods and leave it
+                (b) remove those pairs from the analysis
+                (c) deduplicate on the full 27-character InChIKey
+                    (the salt is already stripped in standardisation, so
+                     this separates stereoisomers only; it needs a full re-run)
 
 ==========================================================================
-판정
+verdict
 ==========================================================================
-  구조 중복 제거로 라벨이 버려진 그룹: 14개
-  DILIrank  y 불일치 0건 | 원자료 미발견 0건 | 규칙 밖 concern 값 0건 | 중복키 라벨충돌 0건
-  DICTrank  y 불일치 0건 | 원자료 미발견 0건 | 규칙 밖 concern 값 0건 | 중복키 라벨충돌 0건
+  groups where structural deduplication discarded a label: 14
+  DILIrank  y disagreements 0 | not found in the source 0 | concern values outside the rules 0 | duplicate-key label conflicts 0
+  DICTrank  y disagreements 0 | not found in the source 0 | concern values outside the rules 0 | duplicate-key label conflicts 0
 
-  => 라벨 이진화는 원자료와 완전히 일치한다.
-     (이 검수가 보장하는 것: 적힌 규칙이 그대로 실행됐다는 것.
-      most+less 를 양성으로 묶는 선택이 타당한가는 별개 문제이며,
-      Methods 와 Discussion 에서 근거를 밝혀야 한다.)
+  => the label binarisation matches the source exactly.
+     (What this audit guarantees is that the stated rule was carried out.
+      Whether treating most+less as positive is the right choice is a
+      separate question, to be argued in Methods and Discussion.)

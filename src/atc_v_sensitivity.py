@@ -1,36 +1,40 @@
 """
-진단·조영·방사성의약품(ATC V) 제외 민감도 분석
+Sensitivity analysis: removing diagnostic, contrast and radiopharmaceutical
+agents (ATC V).
 
-왜 주 분석이 아니라 민감도 분석인가
------------------------------------
-ATC V 계열(조영제, 방사성진단제, 해독제 등)은 독성이 유기 골격이 아니라
-금속·방사성핵종·삼투압에서 온다. ECFP4 지문으로 심독성·간독성을
-예측한다는 전제가 이 계열에는 성립하지 않는다. 그래서 처음부터
-제외했다면 완전히 타당한 배제 기준이었을 것이다.
+Why a sensitivity analysis rather than the main analysis
+--------------------------------------------------------
+The toxicity of the ATC V classes (contrast agents, radiodiagnostics,
+antidotes) comes from a metal, a radionuclide or osmolality rather than from
+an organic skeleton. The premise that an ECFP4 fingerprint predicts hepato-
+or cardiotoxicity does not hold for them, so removing them from the outset
+would have been a perfectly defensible exclusion criterion.
 
-문제는 우리가 결과를 본 뒤에 이 문제를 발견했다는 점이다. 지금 와서
-주 분석의 데이터셋 정의를 바꾸면, 숫자를 보고 대상을 고른 것처럼
-보인다. 그래서 주 분석은 건드리지 않고, "이 계열을 빼도 결론이
-유지되는가" 만 따로 보고한다. 연도 민감도(year_sensitivity.py)와
-같은 취급이다.
+The problem is that the issue was noticed after the results were seen.
+Changing the dataset definition of the main analysis now would look like
+choosing the sample after looking at the numbers. So the main analysis is
+left alone and this reports only whether the conclusion survives without
+these classes, the same treatment as the year sensitivity
+(year_sensitivity.py).
 
-본문에 쓸 때
-------------
-  - 주 분석 수치는 전체 집합(V 포함) 값이다.
-  - 이 표는 Results 의 강건성 소절 또는 보충자료에 넣고,
-    Limitations 에 "진단·조영제가 포함되어 있다" 를 명시한다.
+Using it in the text
+--------------------
+  - The reported figures are for the whole set, ATC V included.
+  - This table belongs in the robustness subsection of Results or in the
+    supplement, with Limitations stating that diagnostic and contrast agents
+    are present.
 
-사용법
-------
+Usage
+-----
     python src/atc_v_sensitivity.py
 
-의존
-----
-    results/atc_audit.csv   (src/check_atc.py 가 만든다)
+Depends on
+----------
+    results/atc_audit.csv   (written by src/check_atc.py)
     src/brier_decomposition.py
 
-출력
-----
+Output
+------
     results/atc_v_sensitivity.csv
     results/atc_v_sensitivity_summary.txt
 """
@@ -102,21 +106,19 @@ def evaluate(df, base):
 def main():
     apath = RES / "atc_audit.csv"
     if not apath.exists():
-        raise SystemExit(
-            f"[중단] {apath} 가 없습니다. " f"먼저 python src/check_atc.py 를 실행하세요."
-        )
+        raise SystemExit(f"[stop] {apath} does not exist. " f"Run python src/check_atc.py first.")
     audit = pd.read_csv(apath)
 
     log("=" * 74)
-    log("ATC V(진단·조영·방사성의약품) 제외 민감도 분석")
+    log("Sensitivity to removing ATC V (diagnostic, contrast, radiopharmaceutical)")
     log("=" * 74)
-    log(f"절단 {CUTOFF}년 | 무작위 기준 {N_REPEATS}회 평균 | seed {SEED}")
+    log(f"cut-off {CUTOFF} | random baseline averaged over {N_REPEATS} | seed {SEED}")
     log()
 
     rows = []
     for name, path in DATASETS:
         if not path.exists():
-            log(f"[건너뜀] {name}: {path} 없음")
+            log(f"[skipped] {name}: {path} missing")
             continue
 
         df0 = load(path)
@@ -125,42 +127,42 @@ def main():
         df1 = df0[~m].reset_index(drop=True)
 
         log("-" * 74)
-        log(f"{name}  n={len(df0)}  ->  V 제외 후 {len(df1)}  " f"(제외 {int(m.sum())}건)")
+        log(f"{name}  n={len(df0)}  ->  {len(df1)} without V  " f"({int(m.sum())} removed)")
         log("-" * 74)
         if m.any():
             ex = df0[m]
             held = int((ex["approval_year"] >= CUTOFF).sum())
-            log(f"  제외: 학습군 {len(ex)-held}건, 검증군 {held}건")
+            log(f"  removed: {len(ex)-held} from train, {held} from held-out")
             log("  " + ", ".join(ex["CompoundName"].astype(str).head(25)))
         log()
 
         n0 = int((df0["approval_year"].values >= CUTOFF).sum())
-        log(f"  무작위 기준 계산 중 (전체 집합, {N_REPEATS}회) ...")
+        log(f"  computing the random baseline (whole set, {N_REPEATS}) ...")
         b0 = random_baseline(df0, n0)
         n1 = int((df1["approval_year"].values >= CUTOFF).sum())
-        log(f"  무작위 기준 계산 중 (V 제외 집합, {N_REPEATS}회) ...")
+        log(f"  computing the random baseline (V removed, {N_REPEATS}) ...")
         b1 = random_baseline(df1, n1)
 
-        for label, d, b in [("전체 (주 분석)", df0, b0), ("ATC V 제외", df1, b1)]:
+        for label, d, b in [("all (main analysis)", df0, b0), ("ATC V removed", df1, b1)]:
             r = evaluate(d, b)
             r.update(dataset=name, scenario=label)
             rows.append(r)
             log(
-                f"\n  {label:14s} n={r['n']:4d} 검증군 {r['n_test']:3d} "
-                f"양성 {r['pos_rate_test']:.1%}"
+                f"\n  {label:14s} n={r['n']:4d} held-out {r['n_test']:3d} "
+                f"positive {r['pos_rate_test']:.1%}"
             )
             log(
                 f"  {'':14s} AUROC {r['AUROC']:.4f} | ECE {r['ECE']:.4f} "
-                f"(무작위 {r['ECE_random_mean']:.4f}, 배율 {r['ece_ratio']:.2f})"
+                f"(random {r['ECE_random_mean']:.4f}, ratio {r['ece_ratio']:.2f})"
             )
             log(
-                f"  {'':14s} 보정 기여율 {r['pct_from_reliability']:.1f}% "
-                f"(판별력 {r['pct_from_resolution']:.1f}%)"
+                f"  {'':14s} calibration share {r['pct_from_reliability']:.1f}% "
+                f"(discrimination {r['pct_from_resolution']:.1f}%)"
             )
         log()
 
     if not rows:
-        raise SystemExit("[중단] 평가된 시나리오가 없습니다.")
+        raise SystemExit("[stop] no scenario was evaluated.")
 
     out = pd.DataFrame(rows)[
         [
@@ -184,19 +186,19 @@ def main():
     out.to_csv(RES / "atc_v_sensitivity.csv", index=False)
 
     log("=" * 74)
-    log("판정")
+    log("verdict")
     log("=" * 74)
     ok = True
     for name in out.dataset.unique():
         g = out[out.dataset == name].set_index("scenario")
-        b, s = g.loc["전체 (주 분석)"], g.loc["ATC V 제외"]
+        b, s = g.loc["all (main analysis)"], g.loc["ATC V removed"]
         log(f"\n  {name}")
         log(
-            f"    ECE 배율      {b['ece_ratio']:.2f} -> {s['ece_ratio']:.2f} "
+            f"    ECE ratio          {b['ece_ratio']:.2f} -> {s['ece_ratio']:.2f} "
             f"({s['ece_ratio']-b['ece_ratio']:+.2f})"
         )
         log(
-            f"    보정 기여율   {b['pct_from_reliability']:.1f}% -> "
+            f"    calibration share  {b['pct_from_reliability']:.1f}% -> "
             f"{s['pct_from_reliability']:.1f}% "
             f"({s['pct_from_reliability']-b['pct_from_reliability']:+.1f}pp)"
         )
@@ -205,15 +207,17 @@ def main():
             ok = False
     log()
     if ok:
-        log("  => 진단·조영제를 빼도 (ECE 배율 > 1, 보정 기여율 > 50%) 유지.")
-        log("     보정 붕괴가 이 계열 때문에 생긴 착시가 아니다.")
+        log(
+            "  => removing the diagnostic and contrast agents keeps both (ECE ratio > 1, calibration share > 50%)."
+        )
+        log("     The calibration collapse is not an artefact of these classes.")
     else:
-        log("  => 일부 데이터셋에서 결론이 유지되지 않는다. 본문에 명시할 것.")
+        log("  => the conclusion does not hold in every dataset. Say so in the text.")
     log()
-    log("주의: 본문 주 분석 수치는 '전체' 행이다. 이 표는 강건성 근거다.")
+    log("Note: the reported figures are the 'all' rows. This table is the robustness evidence.")
 
     (RES / "atc_v_sensitivity_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'atc_v_sensitivity.csv'}")
+    log(f"\nsaved: {RES/'atc_v_sensitivity.csv'}")
     log(f"      {RES/'atc_v_sensitivity_summary.txt'}")
 
 

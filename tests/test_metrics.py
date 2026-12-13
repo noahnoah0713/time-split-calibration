@@ -1,12 +1,12 @@
-"""지표 함수의 정답 대조.
+"""Right-answer checks for the metric functions.
 
-여기 적힌 기대값은 손으로 계산한 것이다. verify9~verify12 는 '결과끼리
-서로 맞는가' 를 보기 때문에, 지표 함수가 통째로 틀려 있으면 모든 결과가
-사이좋게 틀린 채로 통과한다. 그 구멍을 메우려고 둔 파일이다.
+The expected values written here were computed by hand. verify9 to verify12 check
+'do the results agree with each other', so if a metric function is wrong outright, every
+result passes while being companionably wrong. This file is here to fill that hole.
 
     python -m unittest discover -s tests -v
 
-rdkit·xgboost·scikit-learn 이 있는 환경에서 돌려야 한다 (conda env pharmml).
+It has to be run in an environment with rdkit, xgboost and scikit-learn (conda env pharmml).
 """
 
 import os
@@ -21,7 +21,7 @@ import _shared as S
 
 
 class Constants(unittest.TestCase):
-    """논문 전체가 이 네 값에 묶여 있다. 조용히 바뀌면 모든 수치가 흔들린다."""
+    """The whole paper is tied to these four values. If they change quietly, every number moves."""
 
     def test_values(self):
         self.assertEqual(S.SEED, 42)
@@ -32,9 +32,9 @@ class Constants(unittest.TestCase):
 
 class Ece(unittest.TestCase):
     def test_hand_computed(self):
-        # 10구간. 0.05 열 개(실제 0) 와 0.95 열 개(실제 1).
-        # 첫 구간 기여 0.5 * |0 - 0.05| = 0.025
-        # 끝 구간 기여 0.5 * |1 - 0.95| = 0.025
+        # 10 bins. Ten 0.05s (actual 0) and ten 0.95s (actual 1).
+        # first bin's contribution 0.5 * |0 - 0.05| = 0.025
+        # last bin's contribution 0.5 * |1 - 0.95| = 0.025
         y = np.array([0] * 10 + [1] * 10)
         p = np.array([0.05] * 10 + [0.95] * 10)
         self.assertAlmostEqual(S.ece(y, p), 0.05, places=12)
@@ -45,7 +45,7 @@ class Ece(unittest.TestCase):
         self.assertAlmostEqual(S.ece(y, p), 0.0, places=12)
 
     def test_upper_edge_belongs_to_last_bin(self):
-        # 마지막 구간만 닫힌 구간이다. p=1.0 이 버려지면 ECE 가 과소평가된다.
+        # Only the last bin is closed. If p=1.0 is dropped, ECE is underestimated.
         y = np.array([1, 1, 0, 0])
         p = np.full(4, 1.0)
         self.assertAlmostEqual(S.ece(y, p), 0.5, places=12)
@@ -64,7 +64,7 @@ class BinTable(unittest.TestCase):
 
 
 class Murphy(unittest.TestCase):
-    """구간 안에서 예측값이 하나면 분해식이 Brier 와 정확히 같아야 한다."""
+    """With one predicted value inside a bin, the decomposition has to equal Brier exactly."""
 
     def setUp(self):
         self.y = np.array([0, 0, 1, 1, 1, 1, 1, 0])
@@ -103,13 +103,13 @@ class CalibSlope(unittest.TestCase):
         self.assertAlmostEqual(S.calib_slope(np.array(ys), np.array(ps)), 1.0, places=2)
 
     def test_float32_input_gives_the_identical_answer(self):
-        # 2026-10-20 과 10-21 에 잡힌 결함. XGBoost 의 predict_proba 는
-        # float32 를 돌려준다. 로짓 변환을 단정밀도로 하면 같은 지표가
-        # 출처에 따라 갈렸다. 수리는 함수 첫 줄의 float64 캐스팅이다.
+        # The defect found on 2026-10-20 and 10-21. XGBoost's predict_proba
+        # returns float32. Doing the logit transform in single precision made the same metric
+        # part by where it came from. The fix is a float64 cast on the function's first line.
         #
-        # 같은 값을 두 dtype 으로 넣는다. 값이 같으므로 답도 완전히
-        # 같아야 한다. 캐스팅을 빼면 1e-9 수준으로 갈라진다 — 그래서
-        # 근사가 아니라 일치를 요구한다.
+        # The same value is put in as two dtypes. The values are equal, so the answers have to
+        # be exactly equal. Without the cast they part at the 1e-9 level - which is why
+        # equality is required rather than approximation.
         r = np.random.default_rng(0)
         p32 = r.uniform(0.01, 0.99, 500).astype(np.float32)
         y = (r.uniform(size=500) < p32).astype(int)

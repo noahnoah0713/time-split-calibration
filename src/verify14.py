@@ -1,29 +1,32 @@
 # -*- coding: utf-8 -*-
-"""그림이 저널 판면 폭에 맞게 그려졌는지 확인한다.
+"""Check that every figure sits at the size it will have in the manuscript.
 
-왜 필요한가
------------
-figures.tex 는 그림을 width=\\textwidth 로 넣는다. sn-jnl 단일단의
-\\textwidth 는 31pc = 372pt 다 (sn-jnl.cls v3.1: paperwidth=210mm,
-paperheight=297mm, text={31pc,194.25mm}). 그림 PDF 가 그보다 넓으면
-LaTeX 가 줄여서 앉히고, 줄인 만큼 글자도 작아진다. 경고는 아무데도
-찍히지 않는다.
+Why this is needed
+------------------
+J Cheminform wants figures at 170 mm full width and 85 mm half width. The
+\\textwidth of the single column the manuscript uses in sn-jnl is only
+31 pc = 372 pt = 130.8 mm. A full-width figure placed with width=\\textwidth
+is scaled to 0.77 by LaTeX, and the type shrinks with it (6.0 pt becomes
+4.6 pt). No warning is printed anywhere.
 
-2026-10-24 주의: 처음에는 155x235mm / 119mm 로 적힌 **구버전** cls 를
-보고 339pt 로 잡았다. 그 버전에는 Numbered 옵션이 없어서 원고가 쓰는
-판이 아니다. 원고의 템플릿은 v3.1 이고 A4 / 31pc 다.
+So figures.tex places full-width figures at their real size, centred on the
+text block, with \\makebox[\\textwidth][c]{...width=170mm}. On A4, 170 mm
+fits inside the margins (16 mm left and 25 mm right remain; measured against
+the real class on 2026-11-28). The supplement is landscape and would be
+enlarged instead, so it states its millimetres the same way.
 
-그래서 만들어진 PDF 의 MediaBox 를 직접 읽어 축척을 계산하고, 축척과
-그 축척에서의 글자 크기가 허용 범위에 있는지 본다.
+This check reads the placement width from the .tex and compares it with the
+real width of the figure PDF. A scale away from 1 means the type is away from
+its designed size.
 
-허용 범위
---------
-  축척 0.95 ~ 1.10   (조금 키우는 쪽은 안전하다)
-  축 글자 >= 6.0pt   (지정값 7pt x 축척)
-  선 굵기 >= 0.25pt  (지정값 0.5pt x 축척) — 저널 규정
+Tolerances
+----------
+  scale 0.95 to 1.10   (enlarging slightly is safe)
+  smallest type >= 6.0 pt
+  thinnest line >= 0.25 pt  - the journal's rule
 
-실행
-----
+Run
+---
     python src/verify14.py
 """
 
@@ -33,19 +36,30 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# 기본은 figures/ 지만 FIG_OUT 으로 바꿀 수 있다 — make_figures.py 와 같은
-# 환경변수를 쓰므로 미리보기로 그린 폴더를 그대로 검사할 수 있다.
+# figures/ by default, overridden by FIG_OUT - the same variable make_figures.py
+# uses, so a preview folder can be checked as it stands.
 FIGDIR = os.environ.get("FIG_OUT") or os.path.join(ROOT, "figures")
 MAN = os.path.join(ROOT, "manuscript")
 
-MM = 2.84526
-TEXT_W = 31.0 * 12.0  # 31pc = 372pt
+BP = 2.834646  # 1 mm in the PDF (big points)
+TEX = 2.845276  # 1 mm in LaTeX (TeX points)
+# measured by compiling the real class (2026-11-28).
+#   body  \documentclass[pdflatex,sn-mathphys-num,referee,lineno]{sn-jnl}
+#   supp  the same class + \geometry{landscape,a4paper,margin=20mm}
+TEXT_MM = {"figures.tex": 372.0 / TEX, "supplementary.tex": 714.16 / TEX}
 SCALE_LO, SCALE_HI = 0.95, 1.10
-TICK_PT = 6.5  # make_figures.py 의 xtick/ytick labelsize
-AXIS_PT = 7.0  # axes.labelsize
-RULE_PT = 0.5  # axes.linewidth
+TICK_PT = 6.0  # the smallest type in src/figs/
+RULE_PT = 0.5  # the thinnest line
 MIN_FONT = 6.0
 MIN_RULE = 0.25
+
+
+def width_mm(opt, text_mm):
+    """Return the width option of an \\includegraphics in mm."""
+    m = re.search(r"width\s*=\s*([0-9.]*)\s*(mm|\\textwidth|\\linewidth)", opt)
+    assert m, "an includegraphics has no width: %s" % opt
+    v = float(m.group(1)) if m.group(1) else 1.0
+    return v if m.group(2) == "mm" else v * text_mm
 
 
 def mediabox(path):
@@ -62,47 +76,58 @@ def mediabox(path):
 
 def main():
     if not os.path.isdir(FIGDIR):
-        print("건너뜀 — figures/ 가 없다.")
+        print("skipped - there is no figures/.")
         return 0
-    # 원고는 이 저장소에 없다 (게재 전이다). 원고가 없으면 "원고가 쓰지
-    # 않는 그림" 을 물어볼 수 없으므로 그 검사만 건너뛴다 — 폭 검사는
-    # figures/ 만 있으면 할 수 있고, 그쪽이 이 스크립트의 본론이다.
-    used = set()
+    # The manuscript is not in this repository (it is not yet published). Without
+    # it there is no way to ask which figures go unused, so only that check is
+    # skipped - the width check needs figures/ alone, and it is the point here.
+    used, placed = set(), {}
     have_man = False
     for n in ("figures.tex", "supplementary.tex"):
         f = os.path.join(MAN, n)
-        if os.path.exists(f):
-            have_man = True
-            txt = io.open(f, encoding="utf-8").read()
-            used |= set(re.findall(r"\\includegraphics\[[^\]]*\]\{([^}]+)\}", txt))
+        if not os.path.exists(f):
+            continue
+        have_man = True
+        txt = io.open(f, encoding="utf-8").read()
+        for opt, name in re.findall(r"\\includegraphics\[([^\]]*)\]\{([^}]+)\}", txt):
+            used.add(name)
+            placed[name] = width_mm(opt, TEXT_MM[n])
 
-    print("그림 폭 검사 — sn-jnl 단일단 판면 폭 %.0fpt (31pc)" % TEXT_W)
+    print("Figure width check - the placement width in the .tex against the real width")
     print("")
-    print("%-34s %7s %6s %7s %7s %s" % ("그림", "폭pt", "축척", "글자pt", "선pt", "판정"))
+    print(
+        "%-34s %7s %6s %7s %7s %s"
+        % ("figure", "width mm", "scale", "type pt", "line pt", "verdict")
+    )
     nbad = 0
     names = sorted(x for x in os.listdir(FIGDIR) if x.lower().endswith(".pdf"))
     if not names:
-        print("건너뜀 — figures/ 에 PDF 가 없다.")
+        print("skipped - no PDFs in figures/.")
         return 0
     for n in names:
         box = mediabox(os.path.join(FIGDIR, n))
         if box is None:
-            print("%-34s      ?                        X MediaBox 를 읽지 못했다" % n)
+            print("%-34s      ?                        X could not read the MediaBox" % n)
             nbad += 1
             continue
-        w = box[0]
-        sc = TEXT_W / w
+        w = box[0] / BP  # mm
+        want = placed.get(n, placed.get(n[:-4]))
+        if want is None:
+            print("%-34s %7.1f      -       -       - X the manuscript does not use it" % (n, w))
+            nbad += 1
+            continue
+        sc = want / w
         font = TICK_PT * sc
         rule = RULE_PT * sc
         bad = []
         if not (SCALE_LO <= sc <= SCALE_HI):
-            bad.append("축척 %.3f" % sc)
-        if font < MIN_FONT:
-            bad.append("글자 %.1fpt" % font)
-        if rule < MIN_RULE:
-            bad.append("선 %.2fpt" % rule)
-        if have_man and n not in used and n[:-4] not in used:
-            bad.append("원고가 쓰지 않는다")
+            bad.append("scale %.3f" % sc)
+        # the placement width is written to 0.1 mm in the .tex, so the scale can sit
+        # about 0.001 off 1. Failing on that rounding would make the check useless.
+        if font < MIN_FONT - 0.05:
+            bad.append("type %.1fpt" % font)
+        if rule < MIN_RULE - 0.005:
+            bad.append("line %.2fpt" % rule)
         if bad:
             nbad += 1
         print(
@@ -110,24 +135,27 @@ def main():
             % (n, w, sc, font, rule, "OK" if not bad else "X " + ", ".join(bad))
         )
 
-    # 반대 방향 — 원고가 부르는 그림 파일이 실제로 있는가. 2026-10-25 에
-    # 새 Figure 1 을 끼워 넣고 PDF 를 아직 만들지 않았는데도 이 검사가
-    # 통과했다. 폴더에 있는 파일만 보았기 때문이다.
+    # the other direction - does the file the manuscript calls for actually exist?
+    # On 2026-10-25 a new Figure 1 was inserted without its PDF yet built and this
+    # check still passed, because it only looked at the files in the folder.
     for u in sorted(used):
         f = u if u.lower().endswith(".pdf") else u + ".pdf"
         if not os.path.exists(os.path.join(FIGDIR, f)):
-            print("%-34s %7s %6s %7s %7s X 원고가 부르는데 파일이 없다" % (f, "-", "-", "-", "-"))
+            print(
+                "%-34s %7s %6s %7s %7s X called for by the manuscript but missing"
+                % (f, "-", "-", "-", "-")
+            )
             nbad += 1
 
     print("")
     if nbad:
-        print("문제 %d건. src/make_figures.py 의 COL1·COL2 를 보고 다시 그릴 것." % nbad)
+        print("%d problems. Redraw the figures or fix the placement widths in the .tex." % nbad)
     else:
         print(
-            "그림 %d개 전부 판면 폭에 맞다.%s"
-            % (len(names), "" if have_man else " (원고가 없어 사용 여부는 보지 않았다)")
+            "All %d figures fit the text block.%s"
+            % (len(names), "" if have_man else " (no manuscript, so usage was not checked)")
         )
-    print("실패 %d건" % nbad)
+    print("%d failures" % nbad)
     return 1 if nbad else 0
 
 

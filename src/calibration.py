@@ -1,24 +1,26 @@
 """
-시간분할에서의 확률 보정(calibration) 붕괴 정량화
+Quantify the collapse of probability calibration under the time split.
 
-AUROC는 순위 능력만 측정하므로 유병률에 불변이지만,
-실제 배포에서는 임계값으로 판정하므로 보정이 무너지면 쓸 수 없다.
+AUROC measures ranking only and is invariant to prevalence, but a deployed
+model decides on a threshold, and a model whose calibration has broken cannot
+be used that way.
 
-측정 지표:
-  - Brier score          : 확률 예측의 전체 오차
-  - ECE                  : 예상 보정 오차 (구간별 |실제 - 예측|의 가중평균)
-  - MCE                  : 최대 보정 오차
-  - Calibration slope    : 로지스틱 재보정 기울기 (1이 이상적)
-  - Calibration intercept: 절편 (0이 이상적)
-  - 평균 예측확률 vs 실제 유병률
-  - 최적 임계값 이동      : Youden J 최대화 임계값
+The measures:
+  - Brier score          : the total error of the probability predictions
+  - ECE                  : expected calibration error (the weighted mean of
+                           |observed - predicted| over bins)
+  - MCE                  : maximum calibration error
+  - calibration slope    : the slope of a logistic recalibration (1 is ideal)
+  - calibration intercept: the intercept (0 is ideal)
+  - mean predicted probability against the observed prevalence
+  - shift of the optimal threshold: the threshold maximising Youden's J
 
-비교 대상: 무작위 분할(반복) vs 시간분할
+Compared: random splits (repeated) against the time split.
 
-사용법:
+Usage:
     python src/calibration.py
 
-출력:
+Output:
     results/calibration_results.csv
     results/calibration_summary.txt
 """
@@ -92,7 +94,7 @@ def make_model():
 
 
 def ece_mce(y, p, n_bins=N_BINS):
-    """예상/최대 보정 오차."""
+    """Expected and maximum calibration error."""
     edges = np.linspace(0, 1, n_bins + 1)
     ece, mce, rows = 0.0, 0.0, []
     for i in range(n_bins):
@@ -116,14 +118,14 @@ def ece_mce(y, p, n_bins=N_BINS):
 
 
 def calib_slope_intercept(y, p):
-    """로지스틱 재보정: logit(p)를 예측자로 사용. slope=1, intercept=0이 이상적."""
-    # 2026-10-21: XGBoost 의 predict_proba 는 float32 를 돌려준다.
-    # 캐스팅하지 않으면 로짓과 그 뒤의 로지스틱 적합이 단정밀도로
-    # 일어난다. 10-20 에 같은 결함을 일곱 군데 고쳤는데 이 함수는
-    # 이름이 calib_slope 가 아니어서 [1c]·[1d] 양쪽 이름 목록에
-    # 걸리지 않아 빠졌다 — 복제를 이름으로 찾은 것이 문제였고,
-    # 그래서 로짓 변환을 본문으로 훑어 다시 찾았다.
-    # 이 입력에서 float32 와 float64 의 차는 기울기 4.6e-10 이었다.
+    """Logistic recalibration on logit(p). slope=1 and intercept=0 are ideal."""
+    # 2026-10-21: XGBoost's predict_proba returns float32. Without a cast the
+    # logit and the logistic fit after it run in single precision. The same
+    # defect was fixed in seven places on 10-20, but this function was missed
+    # because its name is not calib_slope and it matched neither name list of
+    # [1c] nor [1d] - finding duplicates by name was the mistake, so the logit
+    # transforms were swept for in the body instead.
+    # On this input float32 against float64 moved the slope by 4.6e-10.
     p = np.asarray(p, dtype=np.float64)
     eps = 1e-6
     lp = np.log(np.clip(p, eps, 1 - eps) / np.clip(1 - p, eps, 1 - eps))
@@ -133,7 +135,7 @@ def calib_slope_intercept(y, p):
 
 
 def best_threshold(y, p):
-    """Youden J 최대 임계값."""
+    """The threshold that maximises Youden's J."""
     fpr, tpr, thr = roc_curve(y, p)
     j = tpr - fpr
     return float(thr[np.argmax(j)])
@@ -181,16 +183,16 @@ def run(name, path, label_col="y"):
     log(f"{name}")
     log("=" * 64)
     log(
-        f"학습군 N={tr.sum()}, 양성 {y[tr].mean():.1%} | "
-        f"검증군 N={te.sum()}, 양성 {y[te].mean():.1%}"
+        f"train N={tr.sum()}, positive {y[tr].mean():.1%} | "
+        f"held out N={te.sum()}, positive {y[te].mean():.1%}"
     )
 
-    # 시간분할
+    # time split
     m = make_model().fit(X[tr], y[tr])
     p_t = m.predict_proba(X[te])[:, 1]
     r_t, bins_t = assess(y[te], p_t, "temporal")
 
-    # 무작위 분할 (동일 크기 반복)
+    # random split (repeated at the same size)
     rand_rows = []
     for i in range(N_RAND):
         rg = np.random.default_rng(SEED + i)
@@ -205,47 +207,53 @@ def run(name, path, label_col="y"):
     r_r = {k: rdf[k].mean() for k in rdf.columns if k != "setting"}
     r_r["setting"] = "random"
 
-    # ------------------------------------------------------ 출력
-    log("\n[핵심 지표]")
-    log(f"{'':22s} {'무작위':>10s} {'시간분할':>10s} {'차이':>10s}")
+    # ------------------------------------------------------ output
+    log("\n[headline measures]")
+    log(f"{'':22s} {'random':>10s} {'time split':>10s} {'difference':>10s}")
     for k, fmt, better in [
-        ("AUROC", "{:.4f}", "높을수록"),
-        ("Brier", "{:.4f}", "낮을수록"),
-        ("ECE", "{:.4f}", "낮을수록"),
-        ("MCE", "{:.4f}", "낮을수록"),
-        ("calib_slope", "{:.4f}", "1에 가까울수록"),
-        ("calib_intercept", "{:.4f}", "0에 가까울수록"),
-        ("BalAcc@0.5", "{:.4f}", "높을수록"),
-        ("MCC@0.5", "{:.4f}", "높을수록"),
+        ("AUROC", "{:.4f}", "higher is"),
+        ("Brier", "{:.4f}", "lower is"),
+        ("ECE", "{:.4f}", "lower is"),
+        ("MCE", "{:.4f}", "lower is"),
+        ("calib_slope", "{:.4f}", "closer to 1 is"),
+        ("calib_intercept", "{:.4f}", "closer to 0 is"),
+        ("BalAcc@0.5", "{:.4f}", "higher is"),
+        ("MCC@0.5", "{:.4f}", "higher is"),
     ]:
         log(
             f"  {k:20s} {fmt.format(r_r[k]):>10s} {fmt.format(r_t[k]):>10s} "
-            f"{r_t[k]-r_r[k]:+10.4f}   ({better} 좋음)"
+            f"{r_t[k]-r_r[k]:+10.4f}   ({better} better)"
         )
 
-    log("\n[확률 치우침]")
-    log(f"  실제 유병률      무작위 {r_r['prevalence']:.3f} | " f"시간분할 {r_t['prevalence']:.3f}")
-    log(f"  평균 예측확률    무작위 {r_r['mean_pred']:.3f} | " f"시간분할 {r_t['mean_pred']:.3f}")
+    log("\n[probability bias]")
     log(
-        f"  치우침(예측-실제) 무작위 {r_r['mean_pred']-r_r['prevalence']:+.3f} | "
-        f"시간분할 {r_t['mean_pred']-r_t['prevalence']:+.3f}"
+        f"  observed prevalence  random {r_r['prevalence']:.3f} | "
+        f"time split {r_t['prevalence']:.3f}"
+    )
+    log(
+        f"  mean prediction      random {r_r['mean_pred']:.3f} | "
+        f"time split {r_t['mean_pred']:.3f}"
+    )
+    log(
+        f"  bias (pred - obs)    random {r_r['mean_pred']-r_r['prevalence']:+.3f} | "
+        f"time split {r_t['mean_pred']-r_t['prevalence']:+.3f}"
     )
 
-    log("\n[임계값 이동의 영향]")
-    log(f"  최적 임계값(Youden J): {r_t['best_thr']:.3f} (기본 0.5)")
+    log("\n[effect of the threshold shift]")
+    log(f"  optimal threshold (Youden's J): {r_t['best_thr']:.3f} (default 0.5)")
     log(
-        f"  BalAcc  0.5에서 {r_t['BalAcc@0.5']:.4f} -> "
-        f"최적에서 {r_t['BalAcc@best']:.4f} "
+        f"  BalAcc  at 0.5 {r_t['BalAcc@0.5']:.4f} -> "
+        f"at the optimum {r_t['BalAcc@best']:.4f} "
         f"({r_t['BalAcc@best']-r_t['BalAcc@0.5']:+.4f})"
     )
     log(
-        f"  MCC     0.5에서 {r_t['MCC@0.5']:.4f} -> "
-        f"최적에서 {r_t['MCC@best']:.4f} "
+        f"  MCC     at 0.5 {r_t['MCC@0.5']:.4f} -> "
+        f"at the optimum {r_t['MCC@best']:.4f} "
         f"({r_t['MCC@best']-r_t['MCC@0.5']:+.4f})"
     )
 
-    log("\n[신뢰도 구간별 보정 (시간분할)]")
-    log(f"  {'구간':12s} {'n':>5s} {'예측':>8s} {'실제':>8s} {'격차':>8s}")
+    log("\n[calibration by confidence band (time split)]")
+    log(f"  {'band':12s} {'n':>5s} {'predicted':>8s} {'observed':>8s} {'gap':>8s}")
     for _, b in bins_t.iterrows():
         log(
             f"  {b['bin']:12s} {int(b['n']):5d} {b['pred']:8.3f} "
@@ -264,16 +272,16 @@ def main():
     p2 = PROC / "dictrank_processed.csv"
 
     if p1.exists():
-        results.append(run("DILIrank (간독성)", p1))
+        results.append(run("DILIrank (hepatotoxicity)", p1))
     if p2.exists():
-        results.append(run("DICTrank (심장독성)", p2))
+        results.append(run("DICTrank (cardiotoxicity)", p2))
 
     if results:
         allr = pd.concat(results, ignore_index=True)
         allr.to_csv(RES / "calibration_results.csv", index=False)
 
         log("=" * 64)
-        log("종합")
+        log("summary")
         log("=" * 64)
         for ds in allr["dataset"].unique():
             s = allr[allr.dataset == ds]
@@ -281,22 +289,22 @@ def main():
             t = s[s.setting == "temporal"].iloc[0]
             log(f"\n{ds}")
             log(
-                f"  AUROC 저하     {r['AUROC']:.3f} -> {t['AUROC']:.3f} "
+                f"  AUROC falls        {r['AUROC']:.3f} -> {t['AUROC']:.3f} "
                 f"({t['AUROC']-r['AUROC']:+.3f})"
             )
             log(
-                f"  ECE 악화       {r['ECE']:.3f} -> {t['ECE']:.3f} "
+                f"  ECE worsens        {r['ECE']:.3f} -> {t['ECE']:.3f} "
                 f"({t['ECE']-r['ECE']:+.3f}, "
-                f"{t['ECE']/r['ECE']:.1f}배)"
+                f"{t['ECE']/r['ECE']:.1f}x)"
             )
-            log(f"  보정기울기     {r['calib_slope']:.3f} -> " f"{t['calib_slope']:.3f}")
+            log(f"  calibration slope  {r['calib_slope']:.3f} -> " f"{t['calib_slope']:.3f}")
             log(
-                f"  MCC@0.5 저하   {r['MCC@0.5']:.3f} -> {t['MCC@0.5']:.3f} "
+                f"  MCC@0.5 falls      {r['MCC@0.5']:.3f} -> {t['MCC@0.5']:.3f} "
                 f"({t['MCC@0.5']-r['MCC@0.5']:+.3f})"
             )
 
         (RES / "calibration_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-        log(f"\n저장: {RES/'calibration_results.csv'}")
+        log(f"\nsaved: {RES/'calibration_results.csv'}")
         log(f"      {RES/'calibration_summary.txt'}")
 
 

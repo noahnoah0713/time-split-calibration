@@ -1,22 +1,24 @@
 """
-[보완 3] Brier 분해와 conformal 커버리지를 모델×표현 격자 전체로 확장
+[supplementary 3] Extend the Brier decomposition and conformal coverage to
+the whole model x representation grid.
 
-문제:
-  ECE 배율은 32조합 전부에서 확인됐지만(robustness.py), 헤드라인인
-  "Brier 악화 중 보정 기여 86.1% / 82.5%" 와 conformal 커버리지 붕괴는
-  ECFP4+desc / XGBoost 한 조합에서만 계산됐다.
-  "보정 기여율이 모델 특이적인가" 라는 질문에 답이 없다.
+The problem:
+  The ECE ratio was confirmed in all 32 combinations (robustness.py), but the
+  headline "86.1% / 82.5% of the worsening in Brier comes from calibration"
+  and the collapse of conformal coverage were computed for one combination
+  only, ECFP4+desc / XGBoost. Whether the calibration share is specific to
+  that model has no answer.
 
-이 스크립트:
-  16개 조합(표현 4 × 모델 4) × 2 데이터셋 각각에 대해
-    - Murphy 분해 보정 기여율  (크기맞춤 R1 / 크기+유병률맞춤 R2 두 기준)
-    - split conformal 주변·클래스별 커버리지 (alpha 0.1, 0.2)
-  를 계산한다.
+This script computes, for each of the 16 combinations (4 representations x 4
+models) on each of the 2 datasets:
+    - the calibration share of the Murphy decomposition (against two
+      baselines: R1 size-matched, R2 size- and prevalence-matched)
+    - split conformal coverage, marginal and per class (alpha 0.1, 0.2)
 
-사용법:
+Usage:
     python src/grid_calibration.py [--reps N] [--only-decomp | --only-conformal]
 
-출력:
+Output:
     results/grid_calibration.csv
     results/grid_calibration_summary.txt
 """
@@ -36,33 +38,34 @@ import _shared as S  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 PROC, RES = ROOT / "data" / "processed", ROOT / "results"
 RES.mkdir(exist_ok=True)
-N_REP_DEFAULT = 15  # robustness.py 와 동일
-CALIB_FRAC = 0.25  # conformal_prediction.py 와 동일
+N_REP_DEFAULT = 15  # as in robustness.py
+CALIB_FRAC = 0.25  # as in conformal_prediction.py
 ALPHAS = [0.10, 0.20]
 log = S.Log()
 
 
-# ------------------------------------------------------------ 표현 (robustness.py 와 동일)
+# ------------------------------------------------------------ representations
 def _mols(smiles):
     return [Chem.MolFromSmiles(s) for s in smiles]
 
 
-# 표현 정의는 _shared.grid_reps() 한 곳에만 있다 (2026-10-01 통합).
-# 위 주석은 'robustness.py 와 동일' 이라고 적혀 있었지만 실제로는 dtype 이
-# 달랐다 (이쪽 int8+float64 / 저쪽 float32). 자세한 경위는 grid_reps() 참고.
+# The representations are defined only in _shared.grid_reps() (unified 2026-10-01).
+# The comment above used to say 'as in robustness.py' while the dtypes in fact
+# differed (int8+float64 here, float32 there). See grid_reps() for the history.
 REPS = S.grid_reps()
 rep_ecfp_desc = REPS["ECFP4+desc"]
 
 
 def models():
-    """모델 정의는 _shared.grid_models() 한 곳에만 있다 (2026-09-30 통합).
-    예전에는 이 파일과 robustness.py 가 각자 정의해 하이퍼파라미터가 어긋났다."""
+    """The models are defined only in _shared.grid_models() (unified 2026-09-30).
+    This file and robustness.py used to define them separately and the
+    hyperparameters drifted apart."""
     return S.grid_models()
 
 
 # ------------------------------------------------------------ conformal
 def conformal_eval(p_calib, y_calib, p_test, y_test, alpha):
-    """conformal_prediction.py 와 동일한 구현."""
+    """The implementation of conformal_prediction.py."""
     s_calib = 1 - np.where(y_calib == 1, p_calib, 1 - p_calib)
     n = len(s_calib)
     q_level = min(np.ceil((n + 1) * (1 - alpha)) / n, 1.0)
@@ -89,14 +92,14 @@ def run(name, path, n_rep, do_decomp, do_conf):
     n_test = int(te.sum())
     rate_t = float(y[te].mean())
     order = np.argsort(df["approval_year"].values[tr], kind="stable")
-    tr_idx = np.where(tr)[0][order]  # 학습군을 승인연도순
+    tr_idx = np.where(tr)[0][order]  # training set in order of approval year
     n_cal = int(len(tr_idx) * CALIB_FRAC)
     fit_idx, cal_idx = tr_idx[:-n_cal], tr_idx[-n_cal:]
 
     log("=" * 96)
     log(
-        f"{name}   학습 {tr.sum()} / 검증 {n_test}   "
-        f"(conformal: 적합 {len(fit_idx)} / 보정 {len(cal_idx)})"
+        f"{name}   train {tr.sum()} / held-out {n_test}   "
+        f"(conformal: fit {len(fit_idx)} / calibrate {len(cal_idx)})"
     )
     log("=" * 96)
 
@@ -163,16 +166,16 @@ def run(name, path, n_rep, do_decomp, do_conf):
                 msg = f"  {rname:12s} {mname:13s} AUROC {row['auroc_temporal']:.4f}"
                 if do_decomp:
                     msg += (
-                        f"  ECE배율 R1 {row['r1_ece_ratio']:.2f} / "
+                        f"  ECE ratio R1 {row['r1_ece_ratio']:.2f} / "
                         f"R2 {row['r2_ece_ratio']:.2f}"
-                        f"  보정기여 R1 {row['r1_share2']:5.1f}% / "
+                        f"  calibration share R1 {row['r1_share2']:5.1f}% / "
                         f"R2 {row['r2_share2']:5.1f}%"
                     )
                 if do_conf:
                     msg += f"  conf90 {row['conf90_marginal']:.3f}"
                 log(msg)
             except Exception as e:
-                log(f"  {rname:12s} {mname:13s} 실패: {str(e)[:60]}")
+                log(f"  {rname:12s} {mname:13s} failed: {str(e)[:60]}")
     log("")
     return pd.DataFrame(rows)
 
@@ -186,9 +189,11 @@ def main():
     do_d = not a.only_conformal
     do_c = not a.only_decomp
 
-    log("격자 확장 — Brier 분해 + conformal 커버리지를 모델×표현 전체로")
-    log(f"무작위 대조군 {a.reps}회, seed {S.SEED}, 절단 {S.CUTOFF}")
-    log("R1 = 크기만 맞춘 무작위 / R2 = 크기+유병률 맞춘 무작위\n")
+    log(
+        "Grid extension - Brier decomposition and conformal coverage over every model and representation"
+    )
+    log(f"{a.reps} random control repeats, seed {S.SEED}, cut-off {S.CUTOFF}")
+    log("R1 = random matched on size / R2 = random matched on size and prevalence\n")
 
     out = []
     for nm, fn in S.DATASETS:
@@ -196,32 +201,32 @@ def main():
         if p.exists():
             out.append(run(nm, p, a.reps, do_d, do_c))
     if not out:
-        log("데이터 없음")
+        log("no data")
         return
     df = pd.concat(out, ignore_index=True)
     df.to_csv(RES / "grid_calibration.csv", index=False)
 
     log("=" * 96)
-    log("일관성 판정")
+    log("consistency")
     log("=" * 96)
     for ds in df.dataset.unique():
         s = df[df.dataset == ds]
-        log(f"\n{ds}  (조합 {len(s)}개)")
+        log(f"\n{ds}  ({len(s)} combinations)")
         if do_d:
-            for base, lab in [("r1", "R1 크기맞춤"), ("r2", "R2 크기+유병률맞춤")]:
+            for base, lab in [("r1", "R1 size matched"), ("r2", "R2 size and prevalence matched")]:
                 v = s[f"{base}_share2"].dropna()
                 if not len(v):
                     continue
                 log(
-                    f"  [{lab}] 보정 기여율 중앙값 {v.median():.1f}%  "
-                    f"범위 {v.min():.1f}~{v.max():.1f}%  "
-                    f"50% 초과 조합 {(v > 50).sum()}/{len(v)}"
+                    f"  [{lab}] median calibration share {v.median():.1f}%  "
+                    f"range {v.min():.1f}-{v.max():.1f}%  "
+                    f"above 50% in {(v > 50).sum()}/{len(v)} combinations"
                 )
                 r = s[f"{base}_ece_ratio"].dropna()
                 log(
-                    f"           ECE 배율 중앙값 {r.median():.2f}  "
-                    f"범위 {r.min():.2f}~{r.max():.2f}  "
-                    f"1 초과 조합 {(r > 1).sum()}/{len(r)}"
+                    f"           median ECE ratio {r.median():.2f}  "
+                    f"range {r.min():.2f}-{r.max():.2f}  "
+                    f"above 1 in {(r > 1).sum()}/{len(r)} combinations"
                 )
         if do_c:
             for tag, t in [("conf90", 0.90), ("conf80", 0.80)]:
@@ -230,19 +235,21 @@ def main():
                 if not len(mg):
                     continue
                 log(
-                    f"  [conformal 목표 {t:.0%}] 주변 커버리지 중앙값 "
-                    f"{mg.median():.3f}  범위 {mg.min():.3f}~{mg.max():.3f}  "
-                    f"목표 미달 조합 {(mg < t).sum()}/{len(mg)}"
+                    f"  [conformal target {t:.0%}] median marginal coverage "
+                    f"{mg.median():.3f}  range {mg.min():.3f}-{mg.max():.3f}  "
+                    f"below target in {(mg < t).sum()}/{len(mg)} combinations"
                 )
                 log(
-                    f"           양−음 분리 중앙값 {sp.median():.3f}  "
-                    f"범위 {sp.min():.3f}~{sp.max():.3f}"
+                    f"           median positive-negative separation {sp.median():.3f}  "
+                    f"range {sp.min():.3f}-{sp.max():.3f}"
                 )
     log("")
-    log("[읽는 법] 보고할 값은 R2 기준이다. R1 은 유병률 이동이 섞여 있다.")
-    log("          '50% 초과 조합' 이 16/16 이면 보정 우세가 모델 특이적이지 않다.")
+    log("[how to read] The value to report is the R2 one; R1 still carries the prevalence shift.")
+    log(
+        "              'above 50%' at 16/16 means the dominance of calibration is not model-specific."
+    )
     log.save(RES / "grid_calibration_summary.txt")
-    print(f"\n저장: {RES/'grid_calibration.csv'}")
+    print(f"\nsaved: {RES/'grid_calibration.csv'}")
     print(f"      {RES/'grid_calibration_summary.txt'}")
 
 

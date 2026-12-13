@@ -1,14 +1,15 @@
 """
-DILIrank 2.0 - ATC 치료군별 층화 분석
+DILIrank 2.0 - performance stratified by ATC therapeutic class.
 
-PubChem에서 ATC 코드를 조회한 뒤, 검증군(2010년 이후 승인)의 성능을
-치료군별로 분해한다. ATC 매칭이 부족할 경우를 대비해 구조 기반
-보조 층화(키나아제 억제제 등)도 함께 수행한다.
+ATC codes are looked up in PubChem, then held-out performance (compounds
+approved from 2010) is broken down by therapeutic class. A structure-based
+auxiliary stratification (kinase inhibitors and the like) runs alongside it,
+in case the ATC match rate is low.
 
-사용법:
+Usage:
     python src/atc_analysis.py
 
-출력:
+Outputs:
     data/processed/atc_cache.json
     results/atc_stratified.csv
     results/atc_summary.txt
@@ -41,20 +42,20 @@ SEED, CUTOFF = 42, 2010
 SLEEP = 0.25
 
 ATC_NAMES = {
-    "A": "소화기·대사",
-    "B": "혈액·조혈",
-    "C": "심혈관",
-    "D": "피부",
-    "G": "비뇨생식·성호르몬",
-    "H": "전신호르몬",
-    "J": "전신항감염",
-    "L": "항종양·면역조절",
-    "M": "근골격",
-    "N": "신경계",
-    "P": "구충·살충",
-    "R": "호흡기",
-    "S": "감각기",
-    "V": "기타",
+    "A": "Alimentary and metabolism",
+    "B": "Blood",
+    "C": "Cardiovascular",
+    "D": "Dermatologicals",
+    "G": "Genito-urinary and sex hormones",
+    "H": "Systemic hormones",
+    "J": "Anti-infectives",
+    "L": "Antineoplastic and immune",
+    "M": "Musculo-skeletal",
+    "N": "Nervous system",
+    "P": "Antiparasitics",
+    "R": "Respiratory",
+    "S": "Sensory organs",
+    "V": "Various",
 }
 
 log_lines = []
@@ -65,9 +66,9 @@ def log(m=""):
     log_lines.append(str(m))
 
 
-# ------------------------------------------------------------- ATC 조회
+# ------------------------------------------------------------- ATC lookup
 def fetch_atc(name: str):
-    """PubChem 화합물 이름 -> ATC 코드 목록."""
+    """PubChem compound name -> list of ATC codes."""
     try:
         u = (
             f"https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/"
@@ -95,19 +96,19 @@ def load_atc(names):
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
     todo = [n for n in dict.fromkeys(names) if n not in cache]
     if todo:
-        log(f"ATC 조회 대상 {len(todo)}개 (예상 {len(todo)*SLEEP*2/60:.0f}분)")
+        log(f"{len(todo)} compounds to look up (about {len(todo)*SLEEP*2/60:.0f} minutes)")
         for i, n in enumerate(todo, 1):
             cache[n] = fetch_atc(n)
             time.sleep(SLEEP)
             if i % 25 == 0 or i == len(todo):
                 hit = sum(1 for v in cache.values() if v)
-                log(f"  [{i}/{len(todo)}] 누적 확보 {hit}건")
+                log(f"  [{i}/{len(todo)}] {hit} found so far")
                 CACHE.write_text(json.dumps(cache, ensure_ascii=False))
         CACHE.write_text(json.dumps(cache, ensure_ascii=False))
     return cache
 
 
-# ------------------------------------------------------------- 모델
+# ------------------------------------------------------------- model
 def featurize(smiles):
     fps, desc = [], []
     for s in smiles:
@@ -147,7 +148,7 @@ def main():
     df = df.reset_index(drop=True)
 
     log("=" * 60)
-    log("ATC 치료군별 층화 분석")
+    log("Performance stratified by ATC therapeutic class")
     log("=" * 60)
 
     cache = load_atc(df["CompoundName"].astype(str).tolist())
@@ -155,9 +156,9 @@ def main():
     df["atc1"] = df["atc"].map(lambda c: c[0][0] if c else None)
 
     ok = df["atc1"].notna().sum()
-    log(f"\nATC 확보: {ok}/{len(df)} ({ok/len(df):.1%})\n")
+    log(f"\nATC found: {ok}/{len(df)} ({ok/len(df):.1%})\n")
 
-    # 모델 학습 (시간분할)
+    # fit the model (temporal split)
     X = featurize(df["smiles"].tolist())
     y = df["y"].values
     tr = df["approval_year"].values < CUTOFF
@@ -168,10 +169,10 @@ def main():
     test = df[te].copy()
     test["prob"] = prob
     overall = roc_auc_score(test["y"], test["prob"])
-    log(f"검증군 전체 AUROC: {overall:.4f} (n={len(test)})\n")
+    log(f"held-out AUROC overall: {overall:.4f} (n={len(test)})\n")
 
-    # -------------------------------------------------- ATC 1단계별
-    log("--- ATC 1단계별 성능 (검증군) ---")
+    # -------------------------------------------------- by first-level ATC
+    log("--- performance by first-level ATC (held out) ---")
     rows = []
     for code, grp in test.dropna(subset=["atc1"]).groupby("atc1"):
         if len(grp) < 10:
@@ -190,54 +191,54 @@ def main():
         )
         log(
             f"  {code} {ATC_NAMES.get(code,''):12s} n={len(grp):3d} "
-            f"양성{pos:5.0%}  AUROC "
+            f"positive {pos:5.0%}  AUROC "
             f"{f'{auc:.4f}' if pd.notna(auc) else '  N/A '}"
         )
 
     if rows:
         out = pd.DataFrame(rows).sort_values("auroc")
         out.to_csv(RES / "atc_stratified.csv", index=False)
-        log("\n  성능 최저 계열:")
+        log("\n  weakest classes:")
         for _, r in out.head(3).iterrows():
             if pd.notna(r["auroc"]):
                 log(
                     f"    {r['atc']} {r['name']}: {r['auroc']:.4f} "
-                    f"(전체 대비 {r['auroc']-overall:+.4f})"
+                    f"({r['auroc']-overall:+.4f} against overall)"
                 )
 
-    # -------------------------------------------------- 항종양제 집중
-    log("\n--- 항종양제(L) vs 그 외 ---")
+    # -------------------------------------------------- antineoplastics
+    log("\n--- antineoplastics (L) against the rest ---")
     is_L = test["atc1"] == "L"
-    for tag, mask in [("항종양·면역조절 (L)", is_L), ("그 외", test["atc1"].notna() & ~is_L)]:
+    for tag, mask in [("Antineoplastic (L)", is_L), ("the rest", test["atc1"].notna() & ~is_L)]:
         g = test[mask]
         if len(g) >= 10 and g["y"].nunique() == 2:
             log(
-                f"  {tag:22s} n={len(g):3d} 양성{g['y'].mean():5.0%} "
+                f"  {tag:22s} n={len(g):3d} positive {g['y'].mean():5.0%} "
                 f"AUROC {roc_auc_score(g['y'], g['prob']):.4f}"
             )
         else:
-            log(f"  {tag:22s} n={len(g):3d} (표본 부족)")
+            log(f"  {tag:22s} n={len(g):3d} (too few)")
 
-    # -------------------------------------------------- 구조 기반 보조 층화
-    log("\n--- 구조 기반 보조 층화 ---")
+    # -------------------------------------------------- structure-based strata
+    log("\n--- structure-based auxiliary stratification ---")
 
     def flags(s):
         mol = Chem.MolFromSmiles(s)
         return {
             "MW>500": Descriptors.MolWt(mol) > 500,
-            "방향환>=4": Chem.rdMolDescriptors.CalcNumAromaticRings(mol) >= 4,
-            "N원자>=6": sum(1 for a in mol.GetAtoms() if a.GetSymbol() == "N") >= 6,
+            "aromatic rings>=4": Chem.rdMolDescriptors.CalcNumAromaticRings(mol) >= 4,
+            "N atoms>=6": sum(1 for a in mol.GetAtoms() if a.GetSymbol() == "N") >= 6,
         }
 
     fl = pd.DataFrame([flags(s) for s in test["smiles"]], index=test.index)
     for col in fl.columns:
-        for tag, mask in [(f"{col} 참", fl[col]), (f"{col} 거짓", ~fl[col])]:
+        for tag, mask in [(f"{col} true", fl[col]), (f"{col} false", ~fl[col])]:
             g = test[mask]
             if len(g) >= 20 and g["y"].nunique() == 2:
                 log(f"  {tag:16s} n={len(g):3d} " f"AUROC {roc_auc_score(g['y'], g['prob']):.4f}")
 
     (RES / "atc_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'atc_stratified.csv'}, {RES/'atc_summary.txt'}")
+    log(f"\nsaved: {RES/'atc_stratified.csv'}, {RES/'atc_summary.txt'}")
 
 
 if __name__ == "__main__":

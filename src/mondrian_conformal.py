@@ -1,59 +1,64 @@
-"""라벨 조건부(Mondrian) conformal — 한계 5번.
+"""Label-conditional (Mondrian) conformal prediction - limitation 5.
 
-왜 필요한가
-----------
-한계 5번은 이렇게 적혀 있다.
+Why this is needed
+------------------
+Limitation 5 reads:
 
-    "Split conformal 은 주변 커버리지만 보장한다. §11 의 클래스별
-     커버리지는 기술 통계다."
+    "Split conformal guarantees marginal coverage only. The per-class
+     coverage of §11 is descriptive."
 
-§11 은 클래스별 커버리지를 표에 적었지만, 그 숫자에는 보장이 붙어 있지
-않다. 보장이 붙은 절차로 다시 재야 "클래스별로도 무너졌다" 를 주장할 수
-있다. 그 절차가 라벨 조건부 conformal(Mondrian conformal, Vovk 2012)
-이다 — 보정셋을 참라벨로 쪼개 클래스마다 따로 분위수를 잡는다. 검증 시점에
-참라벨을 몰라도 된다. 후보 라벨 y 마다 그 y 의 분위수와 비교하면 된다.
+§11 put per-class coverage in a table, but those numbers carry no guarantee.
+Measuring them again with a procedure that does carry one is what allows
+'it broke per class as well' to be claimed. That procedure is
+label-conditional conformal prediction (Mondrian conformal, Vovk 2012): the
+calibration set is split by true label and a quantile is taken per class.
+The true label need not be known at prediction time - each candidate label y
+is compared with the quantile of that y.
 
-    주변형   y ∈ C(x)  ⇔  1 − p(y|x) ≤ q           (q 는 보정셋 전체)
-    Mondrian y ∈ C(x)  ⇔  1 − p(y|x) ≤ q_y         (q_y 는 라벨 y 보정셋)
+    marginal  y in C(x)  <=>  1 - p(y|x) <= q      (q over the whole calibration set)
+    Mondrian  y in C(x)  <=>  1 - p(y|x) <= q_y    (q_y over the label-y calibration set)
 
-왜 이것이 단순한 보완이 아닌가
-----------------------------
-라벨 조건부 conformal 은 순수 라벨이동(label shift)에서는 그대로
-유효하다 — 클래스 안에서의 교환가능성만 쓰기 때문에 P(y) 가 바뀌어도
-클래스별 커버리지 보장이 살아 있다(Podkopaev & Ramdas 2021). 이 데이터는
-학습군 양성률 0.65/0.77 에서 검증군 0.31/0.61 로 떨어진다. 그러므로
+Why this is more than a supplement
+----------------------------------
+Label-conditional conformal prediction remains valid under pure label shift:
+it uses exchangeability within a class only, so the per-class coverage
+guarantee survives a change in P(y) (Podkopaev & Ramdas 2021). In this data
+the positive rate falls from 0.65/0.77 in training to 0.31/0.61 held out. So
 
-    Mondrian 이 명목값을 회복한다  → §11 의 붕괴는 라벨이동으로 설명된다
-    Mondrian 도 명목값에 못 미친다 → 라벨이동으로 환원되지 않는 성분이 있다
+    Mondrian recovers nominal coverage -> the collapse of §11 is explained by label shift
+    Mondrian also falls short          -> there is a component that does not reduce to label shift
 
-둘 중 어느 쪽인지가 §8(유병률 통제)·§33(이동량 맞춤)의 결론과 직접
-맞물린다. 그래서 이 스크립트는 한계 5번을 닫는 동시에 하나를 더 묻는다.
+Which of the two holds bears directly on the conclusions of §8 (prevalence
+control) and §33 (shift matching). So this script closes limitation 5 and
+asks one more question at the same time.
 
-세 가지 분할
------------
-    A. 시간분할                     (§11 과 같은 분할, 1회)
-    B. 무작위 분할                  (크기 일치, %d회 — 교환가능성이 성립하는 기준선)
-    C. 무작위 분할 + 양성률만 맞춤  (순수 라벨이동 모사, %d회)
+Three splits
+------------
+    A. time split                       (the split of §11, once)
+    B. random split                     (size matched, %d repeats - the baseline where exchangeability holds)
+    C. random split, positive rate matched (pure label shift, %d repeats)
 
-C 는 B 의 검증셋을 시간분할 검증군의 양성률로 부분표집한 것이다.
-공변량 이동은 없고 P(y) 만 바뀌므로, 이론대로면 주변형은 무너지고
-Mondrian 은 버틴다. C 는 구현이 맞다는 확인이자 A 를 읽는 기준이 된다.
+C subsamples B's test set to the positive rate of the time split's held-out
+set. There is no covariate shift and only P(y) changes, so in theory the
+marginal procedure breaks and Mondrian holds. C is both a check that the
+implementation is right and the reference for reading A.
 
-판정에는 표준오차를 쓴다
-----------------------
-시간분할은 1회뿐이므로 커버리지의 이항 표준오차
-sqrt(target(1-target)/n_y) 로 단측 z 를 만든다. 대조군은 반복 간
-표준편차를 함께 적는다. 점추정값 비교만으로 판정하지 않는다.
+Standard errors decide the verdict
+----------------------------------
+The time split happens once, so a one-sided z is formed from the binomial
+standard error of the coverage, sqrt(target(1-target)/n_y). The controls
+also report the standard deviation across repeats. The verdict never rests
+on point estimates alone.
 
-사용법
-------
+Usage
+-----
     python src/mondrian_conformal.py
     python src/mondrian_conformal.py --reps 20
     python src/mondrian_conformal.py --fresh
     python src/mondrian_conformal.py --judge-only
 
-출력
-----
+Output
+------
     results/mondrian_conformal.csv
     results/mondrian_conformal_summary.txt
     results/mondrian_conformal_progress.txt
@@ -84,7 +89,7 @@ OUT = os.path.join(RES, "mondrian_conformal.csv")
 PROG = os.path.join(RES, "mondrian_conformal_progress.txt")
 CALIB_FRAC = 0.25
 ALPHAS = (0.10, 0.20)
-ARMS = ("A. 시간분할", "B. 무작위", "C. 무작위+양성률 맞춤")
+ARMS = ("A. time split", "B. random", "C. random + positive rate matched")
 
 
 def progress(m):
@@ -93,7 +98,7 @@ def progress(m):
 
 
 def qhat_of(scores, alpha):
-    """split conformal 분위수. n 이 작아 1 을 넘으면 최대값으로 잘린다."""
+    """The split conformal quantile. With a small n it can exceed 1 and is clipped to the maximum."""
     n = len(scores)
     if n == 0:
         return float("nan"), True
@@ -104,7 +109,7 @@ def qhat_of(scores, alpha):
 
 
 def scores_true(p1, y):
-    """참라벨에 대한 비적합도 1 - p(참라벨)."""
+    """Nonconformity against the true label, 1 - p(true label)."""
     return 1.0 - np.where(y == 1, p1, 1.0 - p1)
 
 
@@ -112,8 +117,8 @@ def eval_sets(in0, in1, y):
     size = in0.astype(int) + in1.astype(int)
     cov = np.where(y == 1, in1, in0)
     pm, nm = (y == 1), (y == 0)
-    # 열 이름에 cov / size / empty 를 쓰면 pandas Series 의 메서드·속성과
-    # 충돌한다 (r.cov 가 공분산 메서드가 되어 조용히 엉뚱한 값이 된다).
+    # Naming columns cov / size / empty collides with methods and attributes of a
+    # pandas Series (r.cov becomes the covariance method and silently returns the wrong thing).
     return dict(
         cov_all=float(cov.mean()),
         cov_pos=float(cov[pm].mean()) if pm.sum() else float("nan"),
@@ -133,7 +138,7 @@ def marginal_arm(p_cal, y_cal, p_te, y_te, alpha):
 
 
 def mondrian_arm(p_cal, y_cal, p_te, y_te, alpha):
-    """라벨마다 따로 분위수를 잡는다 — 검증 라벨은 쓰지 않는다."""
+    """A separate quantile per label - the test labels are not used."""
     s = scores_true(p_cal, y_cal)
     q1, c1 = qhat_of(s[y_cal == 1], alpha)
     q0, c0 = qhat_of(s[y_cal == 0], alpha)
@@ -142,11 +147,11 @@ def mondrian_arm(p_cal, y_cal, p_te, y_te, alpha):
     return r
 
 
-METHODS = (("주변형", marginal_arm), ("Mondrian", mondrian_arm))
+METHODS = (("marginal", marginal_arm), ("Mondrian", mondrian_arm))
 
 
 def temporal_split(df):
-    """§11 과 같은 식으로 나눈다 — 값이 재현되는지 확인할 수 있도록."""
+    """Split as in §11, so the values can be checked to reproduce."""
     yr = df["approval_year"].values
     tr_m, te_m = S.temporal_masks(df)
     tr_idx = np.where(tr_m)[0]
@@ -155,8 +160,8 @@ def temporal_split(df):
     return srt[:-n_cal], srt[-n_cal:], np.where(te_m)[0]
 
 
-# 열 집합을 고정한다. A(1회) 행에는 반복 표준편차가 없는데, 덧붙이기
-# 모드에서 행마다 열이 다르면 CSV 가 깨진다(드라이런에서 실제로 깨졌다).
+# The column set is fixed. The A row (one repeat) has no repeat standard
+# deviation, and in append mode differing columns per row break the CSV (as happened in a dry run).
 COLS = [
     "dataset",
     "arm",
@@ -185,7 +190,7 @@ COLS = [
 def append_row(row):
     unknown = [k for k in row if k not in COLS]
     if unknown:
-        raise SystemExit("COLS 에 없는 열: %s" % unknown)
+        raise SystemExit("columns not in COLS: %s" % unknown)
     d = pd.DataFrame([{c: row.get(c, float("nan")) for c in COLS}], columns=COLS)
     d.to_csv(OUT, mode="a", header=not os.path.exists(OUT), index=False)
 
@@ -206,7 +211,7 @@ def run(name, fn, reps, done):
 
     log("=" * 118)
     log(
-        "%s   적합 %d / 보정 %d / 검증 %d   보정셋 양성 %d·음성 %d   검증 양성률 %.4f"
+        "%s   fit %d / calibrate %d / held out %d   calibration set %d positive, %d negative   held-out positive rate %.4f"
         % (
             name,
             len(fit_i),
@@ -219,7 +224,7 @@ def run(name, fn, reps, done):
     )
     log("=" * 118)
 
-    # ---- A. 시간분할 (1회)
+    # ---- A. the time split (once)
     m = S.make_model().fit(X[fit_i], y[fit_i])
     p_cal = m.predict_proba(X[cal_i])[:, 1]
     p_te = m.predict_proba(X[te_i])[:, 1]
@@ -239,9 +244,9 @@ def run(name, fn, reps, done):
                     **{kk: vv for kk, vv in r.items()}
                 )
             )
-    progress("%s A 완료" % name)
+    progress("%s A done" % name)
 
-    # ---- B·C. 무작위 분할 (적합/보정 크기 일치)
+    # ---- B and C. random splits (the fit and calibration sizes matched)
     n_fit, n_cal, n_te = len(fit_i), len(cal_i), len(te_i)
     need = {}
     for mname, _f in METHODS:
@@ -250,7 +255,7 @@ def run(name, fn, reps, done):
                 if (name, arm, mname, "%.3f" % al) not in done:
                     need[(arm, mname, al)] = []
     if not need:
-        log("  대조군은 이미 계산되어 있다 — 건너뛴다.")
+        log("  the controls are already computed - skipped.")
         log("")
         return
     for i in range(reps):
@@ -261,7 +266,7 @@ def run(name, fn, reps, done):
         mm = S.make_model().fit(X[f_i], y[f_i])
         pc = mm.predict_proba(X[c_i])[:, 1]
         pt = mm.predict_proba(X[t_i])[:, 1]
-        # C — 검증셋만 시간분할 양성률로 부분표집 (공변량 이동 없음)
+        # C - only the test set is subsampled to the time split's positive rate (no covariate shift)
         t_c = S.subsample_to_rate(y, t_i, rate_te, rng)
         pt_c = mm.predict_proba(X[t_c])[:, 1]
         for (arm, mname, al), acc in need.items():
@@ -271,7 +276,7 @@ def run(name, fn, reps, done):
             else:
                 acc.append(f(pc, y[c_i], pt_c, y[t_c], al))
         if (i + 1) % 5 == 0 or i == 0:
-            progress("%s 대조군 %d/%d" % (name, i + 1, reps))
+            progress("%s control %d/%d" % (name, i + 1, reps))
     for (arm, mname, al), acc in need.items():
         row = dict(dataset=name, arm=arm, method=mname, alpha=al, reps=len(acc))
         for kk in acc[0]:
@@ -280,12 +285,12 @@ def run(name, fn, reps, done):
             if kk in ("cov_all", "cov_pos", "cov_neg", "set_size", "empty_rate"):
                 row[kk + "_sd"] = float(np.nanstd(vals, ddof=1))
         append_row(row)
-    log("  대조군 %d회 완료" % reps)
+    log("  %d control repeats done" % reps)
     log("")
 
 
 def z_below(cov, n, target):
-    """커버리지가 명목값보다 낮은지 — 이항 표준오차 기준 단측 z."""
+    """Is the coverage below nominal - a one-sided z against the binomial standard error."""
     if n <= 0 or cov != cov:
         return float("nan")
     se = (target * (1 - target) / n) ** 0.5
@@ -294,7 +299,7 @@ def z_below(cov, n, target):
 
 def judge():
     if not os.path.exists(OUT):
-        log("계산된 결과가 없다 — 중단한다.")
+        log("nothing was computed - stopping.")
         return
     d = pd.read_csv(OUT)
     ref = os.path.join(RES, "conformal_prediction.csv")
@@ -304,20 +309,20 @@ def judge():
         for al in sorted(d[d.dataset == ds].alpha.unique()):
             tgt = 1 - al
             log("=" * 118)
-            log("%s   목표 커버리지 %.0f%%" % (ds, tgt * 100))
+            log("%s   target coverage %.0f%%" % (ds, tgt * 100))
             log("=" * 118)
             log(
                 "%-22s %-9s %15s %9s %9s %8s %8s %8s %8s"
                 % (
-                    "분할",
-                    "방법",
-                    "전체",
-                    "양성",
-                    "음성",
-                    "집합크기",
-                    "공집합률",
-                    "양성 z",
-                    "음성 z",
+                    "split",
+                    "method",
+                    "overall",
+                    "positive",
+                    "negative",
+                    "set size",
+                    "empty rate",
+                    "positive z",
+                    "negative z",
                 )
             )
             log("-" * 118)
@@ -349,9 +354,9 @@ def judge():
                     )
             log("")
 
-    # ---- §11 재현 확인
+    # ---- reproducing §11
     if cp is not None:
-        log("§11 재현 확인 (주변형·시간분할이 conformal_prediction.csv 와 같은가)")
+        log("reproducing §11 (does marginal on the time split match conformal_prediction.csv?)")
         worst = 0.0
         for ds in d.dataset.unique():
             for al in sorted(d[d.dataset == ds].alpha.unique()):
@@ -360,14 +365,14 @@ def judge():
                     (d.dataset == ds)
                     & (d.alpha == al)
                     & (d.arm == ARMS[0])
-                    & (d.method == "주변형")
+                    & (d.method == "marginal")
                 ]
                 if not (len(q) and len(g)):
                     continue
                 dif = abs(float(q.marginal_coverage_temporal.iloc[0]) - float(g["cov_all"].iloc[0]))
                 worst = max(worst, dif)
                 log(
-                    "  %s α=%.2f  §11 %.6f  여기 %.6f  차 %.2e"
+                    "  %s alpha=%.2f  §11 %.6f  here %.6f  difference %.2e"
                     % (
                         ds,
                         al,
@@ -377,24 +382,26 @@ def judge():
                     )
                 )
         log(
-            "  최대차 %.2e — %s"
-            % (worst, "같다" if worst < 1e-9 else "**다르다. 분할이 어긋났다**")
+            "  largest difference %.2e - %s"
+            % (worst, "same" if worst < 1e-9 else "**differs. The split has drifted**")
         )
         log("")
 
-    # ---- 판정
+    # ---- verdict
     log("=" * 118)
-    log("판정")
+    log("verdict")
     log("=" * 118)
-    log("[읽는 법] **클래스별 커버리지는 라벨이동에 영향을 받지 않는다** — 부분표집은")
-    log("          클래스 안의 분포를 바꾸지 않는다. 라벨이동이 바꾸는 것은 두 클래스")
-    log("          커버리지의 **혼합비**, 즉 전체 커버리지다. 주변형은 클래스별")
-    log("          커버리지가 한쪽으로 쏠려 있어(양성 1.0, 음성 낮음) 혼합비가 바뀌면")
-    log("          전체 커버리지가 무너진다. Mondrian 은 클래스마다 명목값을 보장하므로")
-    log("          **어떤 혼합비에서도** 전체 커버리지가 명목값 이상이다 — 임의의")
-    log("          라벨이동에 유효하다(Vovk 2012; Podkopaev & Ramdas 2021).")
-    log("          그래서 A 에서 Mondrian 이 명목값에 못 미치면 그 미달분은")
-    log("          라벨이동으로 환원되지 않는 성분이다.")
+    log("[how to read] **Per-class coverage is unaffected by label shift** - subsampling")
+    log("          does not change the distribution within a class. What label shift")
+    log("          changes is the **mixing ratio** of the two class coverages, that is")
+    log("          the overall coverage. The marginal procedure has lopsided per-class")
+    log("          coverage (1.0 positive, low negative), so a change in the mixing")
+    log("          ratio breaks its overall coverage. Mondrian guarantees nominal")
+    log("          coverage per class, so its overall coverage is at or above nominal")
+    log("          **under any mixing ratio** - valid under arbitrary label shift")
+    log(
+        "          (Vovk 2012; Podkopaev & Ramdas 2021). So a shortfall for Mondrian in A does not reduce to label shift."
+    )
     log("")
 
     def get(ds, al, arm, mname):
@@ -404,12 +411,12 @@ def judge():
     for ds in d.dataset.unique():
         for al in sorted(d[d.dataset == ds].alpha.unique()):
             tgt = 1 - al
-            b_m, b_d = get(ds, al, ARMS[1], "주변형"), get(ds, al, ARMS[1], "Mondrian")
-            c_m, c_d = get(ds, al, ARMS[2], "주변형"), get(ds, al, ARMS[2], "Mondrian")
-            a_m, a_d = get(ds, al, ARMS[0], "주변형"), get(ds, al, ARMS[0], "Mondrian")
-            log("  %s   목표 %.2f" % (ds, tgt))
+            b_m, b_d = get(ds, al, ARMS[1], "marginal"), get(ds, al, ARMS[1], "Mondrian")
+            c_m, c_d = get(ds, al, ARMS[2], "marginal"), get(ds, al, ARMS[2], "Mondrian")
+            a_m, a_d = get(ds, al, ARMS[0], "marginal"), get(ds, al, ARMS[0], "Mondrian")
+            log("  %s   target %.2f" % (ds, tgt))
 
-            # 구현 확인 1 — 교환가능 기준선에서 Mondrian 이 클래스별로 명목값을 지키는가
+            # implementation check 1 - does Mondrian hold nominal per class on the exchangeable baseline?
             if b_d is not None:
                 _sdp = b_d.get("cov_pos_sd")
                 _sdn = b_d.get("cov_neg_sd")
@@ -417,79 +424,86 @@ def judge():
                 _sdn = 0.0 if _sdn != _sdn else float(_sdn)
                 _ok = b_d["cov_pos"] + 2 * _sdp >= tgt and b_d["cov_neg"] + 2 * _sdn >= tgt
                 log(
-                    "    확인1 B(교환가능) Mondrian 클래스별 %.4f / %.4f → %s"
+                    "    check 1  B (exchangeable) Mondrian per class %.4f / %.4f -> %s"
                     % (
                         b_d["cov_pos"],
                         b_d["cov_neg"],
-                        "보장대로 명목값 수준" if _ok else "**명목 미달 — 해석 전에 구현을 볼 것**",
+                        (
+                            "at nominal, as guaranteed"
+                            if _ok
+                            else "**below nominal - look at the implementation before interpreting**"
+                        ),
                     )
                 )
 
-            # 구현 확인 2 — 라벨이동만 주면 주변형의 전체 커버리지가 떨어지는가
+            # implementation check 2 - does label shift alone lower the marginal procedure's overall coverage?
             if all(x is not None for x in (b_m, c_m, b_d, c_d)):
                 _dm = c_m["cov_all"] - b_m["cov_all"]
                 _dd = c_d["cov_all"] - b_d["cov_all"]
                 _sd = c_m.get("cov_all_sd")
                 _sd = 0.0 if _sd != _sd else float(_sd)
                 log(
-                    "    확인2 B→C(라벨이동만) 전체 커버리지 주변형 %+.4f, Mondrian %+.4f"
-                    "  (C 주변형 %.4f, Mondrian %.4f) → %s"
+                    "    check 2  B->C (label shift only) overall coverage marginal %+.4f, Mondrian %+.4f"
+                    "  (C marginal %.4f, Mondrian %.4f) -> %s"
                     % (
                         _dm,
                         _dd,
                         c_m["cov_all"],
                         c_d["cov_all"],
                         (
-                            "이론대로다 — 주변형만 흔들린다"
+                            "as the theory says - only the marginal procedure moves"
                             if abs(_dm) > abs(_dd)
-                            else "이론과 다르다 — 해석 전에 구현을 볼 것"
+                            else "not as the theory says - look at the implementation before interpreting"
                         ),
                     )
                 )
 
-            # 본 판정 — A 에서 클래스별로 명목값에 미달하는가
+            # the verdict proper - does A fall below nominal per class?
             if a_m is None or a_d is None:
                 log("")
                 continue
-            for lab, r in (("주변형", a_m), ("Mondrian", a_d)):
-                for cls, ck, nk in (("양성", "cov_pos", "n_pos"), ("음성", "cov_neg", "n_neg")):
+            for lab, r in (("marginal", a_m), ("Mondrian", a_d)):
+                for cls, ck, nk in (
+                    ("positive", "cov_pos", "n_pos"),
+                    ("negative", "cov_neg", "n_neg"),
+                ):
                     z = z_below(r[ck], r[nk], tgt)
                     v = (
-                        "명목 미달 (유의, 단측 z < -1.645)"
+                        "below nominal (significant, one-sided z < -1.645)"
                         if z < -1.645
                         else (
-                            "명목 이상"
+                            "at or above nominal"
                             if r[ck] >= tgt
-                            else "미달이지만 이 표본으로는 유의하지 않다"
+                            else "below nominal but not significant in this sample"
                         )
                     )
                     log(
-                        "    A %-8s %s 커버리지 %.4f (n=%d, z=%+.2f) → %s"
+                        "    A %-8s %s coverage %.4f (n=%d, z=%+.2f) -> %s"
                         % (lab, cls, r[ck], int(r[nk]), z, v)
                     )
             _zp = z_below(a_d["cov_pos"], a_d["n_pos"], tgt)
             _zn = z_below(a_d["cov_neg"], a_d["n_neg"], tgt)
-            _bad = [c for c, z in (("양성", _zp), ("음성", _zn)) if z < -1.645]
+            _bad = [c for c, z in (("positive", _zp), ("negative", _zn)) if z < -1.645]
             log(
                 "    → %s"
                 % (
-                    "**Mondrian 도 %s 클래스에서 명목 미달이다. 보장을 붙여도 "
-                    "커버리지가 회복되지 않는다 — 라벨이동으로 환원되지 않는 "
-                    "성분이 있다.**" % "·".join(_bad)
+                    "**Mondrian is below nominal for the %s class too. Adding the guarantee "
+                    "does not restore coverage - there is a component that does not reduce "
+                    "to label shift.**" % "·".join(_bad)
                     if _bad
-                    else "**Mondrian 은 두 클래스 모두 명목값에 유의하게 미달하지 "
-                    "않는다. 한계 5번의 '주변 커버리지만 보장' 은 클래스 조건부 "
-                    "절차로 닫힌다. 예측집합 크기 변화는 %+.3f 다.**"
+                    else "**Mondrian is not significantly below nominal for either class. The "
+                    "'marginal coverage only' of limitation 5 is closed by a class-conditional "
+                    "procedure. The prediction set size changes by %+.3f.**"
                     % (a_d["set_size"] - a_m["set_size"])
                 )
             )
             log(
-                "    주변형은 클래스별 커버리지가 %.4f / %.4f 로 쏠려 있다 — "
-                "전체 %.4f 는 검증군 양성률을 가중치로 한 그 둘의 가중평균이다."
+                "    the marginal procedure's per-class coverage is lopsided at %.4f / %.4f - "
+                "the overall %.4f is their weighted mean, weighted by the held-out positive rate."
                 % (a_m["cov_pos"], a_m["cov_neg"], a_m["cov_all"])
             )
             log("")
-    log("저장: %s" % OUT)
+    log("saved: %s" % OUT)
 
 
 def main():
@@ -500,17 +514,21 @@ def main():
     a = ap.parse_args()
     if a.fresh and os.path.exists(OUT):
         os.remove(OUT)
-    log("라벨 조건부(Mondrian) conformal — 한계 5번")
+    log("Label-conditional (Mondrian) conformal prediction - limitation 5")
     log(
-        "보정셋을 참라벨로 쪼개 클래스마다 분위수를 잡는다. 대조군 %d회, 시드 %d" % (a.reps, S.SEED)
+        "The calibration set is split by true label and a quantile taken per class. %d control repeats, seed %d"
+        % (a.reps, S.SEED)
     )
     log("")
     done = done_set()
     if done and not a.judge_only:
-        log("이미 끝난 조합 %d개를 건너뛴다 (재개). 처음부터는 --fresh." % len(done))
+        log(
+            "%d combinations already done are skipped (resuming). Use --fresh to start over."
+            % len(done)
+        )
         log("")
     if not a.judge_only:
-        progress("실행 시작 (대조군 %d회, 이미 끝난 %d개)" % (a.reps, len(done)))
+        progress("starting (%d control repeats, %d already done)" % (a.reps, len(done)))
         for name, fn in S.DATASETS:
             run(name, fn, a.reps, done)
     judge()

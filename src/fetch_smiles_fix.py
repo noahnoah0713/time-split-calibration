@@ -1,16 +1,18 @@
 """
-SMILES 조회 수정판
+SMILES lookup, corrected.
 
-이전 실행에서 PubChem 응답 키 이름이 바뀐 것을 반영하지 못해 SMILES가 비었음.
-(요청은 IsomericSMILES로 보내도 응답 키는 SMILES로 옴)
+The earlier run left SMILES empty because it did not follow a change in the
+PubChem response key: the request asks for IsomericSMILES but the response
+comes back under SMILES.
 
-캐시에 CID가 이미 저장되어 있으므로, CID로 일괄 조회하여 빠르게 채운다.
-CID가 없는 항목만 이름으로 재조회한다.
+The CIDs are already in the cache, so this fills the gap quickly by looking
+them up in batches by CID. Only the entries with no CID are queried by name
+again.
 
-사용법:
+Usage:
     python src/fetch_smiles_fix.py
 
-출력:
+Output:
     data/processed/dilirank2_with_smiles.csv
     data/processed/smiles_failed.csv
 """
@@ -37,7 +39,7 @@ SLEEP = 0.3
 
 
 def pick_smiles(p: dict):
-    """새 키 이름과 옛 키 이름 모두 대응."""
+    """Handle both the new and the old key name."""
     for k in ("SMILES", "IsomericSMILES", "ConnectivitySMILES", "CanonicalSMILES"):
         if p.get(k):
             return p[k]
@@ -45,7 +47,7 @@ def pick_smiles(p: dict):
 
 
 def fetch_by_cids(cids: list[int]) -> dict[int, dict]:
-    """CID 목록으로 일괄 조회 (POST)."""
+    """Look up a list of CIDs in one batch (POST)."""
     out = {}
     for i in range(0, len(cids), BATCH):
         chunk = cids[i : i + BATCH]
@@ -64,16 +66,16 @@ def fetch_by_cids(cids: list[int]) -> dict[int, dict]:
                         "inchikey": p.get("InChIKey"),
                     }
             else:
-                print(f"  배치 {i//BATCH + 1} 실패: HTTP {r.status_code}")
+                print(f"  batch {i//BATCH + 1} failed: HTTP {r.status_code}")
         except requests.RequestException as e:
-            print(f"  배치 {i//BATCH + 1} 오류: {e}")
-        print(f"  배치 {i//BATCH + 1}/{(len(cids)-1)//BATCH + 1} 완료 " f"(누적 {len(out)}건)")
+            print(f"  batch {i//BATCH + 1} error: {e}")
+        print(f"  batch {i//BATCH + 1}/{(len(cids)-1)//BATCH + 1} done " f"({len(out)} so far)")
         time.sleep(SLEEP)
     return out
 
 
 def fetch_by_name(name: str) -> dict | None:
-    """이름으로 개별 조회."""
+    """Look one name up on its own."""
     url = f"{BASE}/compound/name/{requests.utils.quote(name)}" f"/property/{PROPS}/JSON"
     try:
         r = requests.get(url, timeout=20)
@@ -96,27 +98,27 @@ def main() -> None:
     names = df["CompoundName"].astype(str).str.strip().tolist()
 
     cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
-    print(f"캐시 항목: {len(cache)}개")
+    print(f"cached entries: {len(cache)}")
 
-    # 1) 캐시에서 CID 수집
+    # 1) collect the CIDs from the cache
     name2cid = {n: v["pubchem_cid"] for n, v in cache.items() if v and v.get("pubchem_cid")}
     no_cid = [n for n in dict.fromkeys(names) if n not in name2cid]
 
-    print(f"CID 보유:  {len(name2cid)}개")
-    print(f"CID 없음:  {len(no_cid)}개\n")
+    print(f"with a CID:     {len(name2cid)}")
+    print(f"without a CID:  {len(no_cid)}\n")
 
-    # 2) CID로 일괄 조회
+    # 2) batch lookup by CID
     if name2cid:
-        print("CID 일괄 조회 중...")
+        print("batch lookup by CID ...")
         cid_data = fetch_by_cids(sorted(set(name2cid.values())))
         for n, cid in name2cid.items():
             if cid in cid_data:
                 cache[n] = {"pubchem_cid": cid, **cid_data[cid]}
         print()
 
-    # 3) CID 없는 것은 이름으로 재조회
+    # 3) the ones with no CID go back through the name query
     if no_cid:
-        print(f"이름으로 재조회 중... ({len(no_cid)}개)")
+        print(f"querying by name again ... ({len(no_cid)})")
         for i, n in enumerate(no_cid, 1):
             res = fetch_by_name(n)
             if res:
@@ -128,7 +130,7 @@ def main() -> None:
 
     CACHE.write_text(json.dumps(cache, ensure_ascii=False, indent=1))
 
-    # 4) 병합
+    # 4) merge
     for f in ["pubchem_cid", "smiles_raw", "formula", "mw", "inchikey"]:
         df[f] = [(cache.get(n) or {}).get(f) for n in names]
 
@@ -136,23 +138,26 @@ def main() -> None:
 
     ok = df["smiles_raw"].notna().sum()
     print("=" * 55)
-    print(f"SMILES 확보: {ok}/{len(df)}  ({ok/len(df):.1%})")
-    print(f"저장: {OUT_CSV}")
+    print(f"SMILES found: {ok}/{len(df)}  ({ok/len(df):.1%})")
+    print(f"saved: {OUT_CSV}")
 
     miss = df[df["smiles_raw"].isna()]
     if len(miss):
         cols = [c for c in ["LTKBID", "CompoundName", "label", "Comment"] if c in df.columns]
         miss[cols].to_csv(FAILED, index=False)
-        print(f"\n미확보 {len(miss)}건 -> {FAILED}")
-        print("예시:")
+        print(f"\n{len(miss)} still missing -> {FAILED}")
+        print("examples:")
         for n in miss["CompoundName"].head(20):
             print("   -", n)
 
-    # 참고: 이진화 대상만 따로
+    # for reference: the rows that will be binarised
     if "y" in df.columns:
         b = df.dropna(subset=["y"])
         bok = b["smiles_raw"].notna().sum()
-        print(f"\n[참고] Ambiguous 제외 {len(b)}개 중 SMILES 확보 {bok}개 " f"({bok/len(b):.1%})")
+        print(
+            f"\n[note] of the {len(b)} with Ambiguous removed, {bok} have SMILES "
+            f"({bok/len(b):.1%})"
+        )
 
 
 if __name__ == "__main__":

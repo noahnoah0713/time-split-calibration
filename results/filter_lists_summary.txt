@@ -1,8 +1,8 @@
-큐레이션 필터 2종이 제거한 화합물
+compounds removed by the two curation filters
 ======================================================================
 
 DILIrank  870 -> 861 -> 860
-  탄소 없는 구조 9건
+  carbon-free structures 9
     Ammonium chloride
     Cisplatin
     Cupric chloride
@@ -12,10 +12,10 @@ DILIrank  870 -> 861 -> 860
     Sodium thiosulfate
     Sodium zirconium cyclosilicate
     Sterile water
-  라벨 충돌로 제거된 행 1건
+  rows removed by label conflict 1
 
 DICTrank  953 -> 932 -> 919
-  탄소 없는 구조 21건
+  carbon-free structures 21
     AMMONIA N-13
     ARSENIC TRIOXIDE
     CALCIUM CHLORIDE
@@ -37,10 +37,10 @@ DICTrank  953 -> 932 -> 919
     TECHNETIUM TC-99M SULFUR COLLOID
     ZINC CHLORIDE
     ZINC SULFATE
-  라벨 충돌로 제거된 행 13건
+  rows removed by label conflict 13
 
-라벨 충돌 그룹 (results/label_conflict_groups.csv)
-  DILIrank  그룹 1개 / 행 2개
-  DICTrank  그룹 13개 / 행 34개
+label-conflict groups (results/label_conflict_groups.csv)
+  DILIrank  1 groups / 2 rows
+  DICTrank  13 groups / 34 rows
 
-저장: /sessions/rcw-01q1yfwjeecy8mfgugsmxvwf/mnt/FDA/results/structure_filter_removed.csv  (30행)
+saved: /Users/noah/Desktop/연구/FDA/results/structure_filter_removed.csv  (30 rows)

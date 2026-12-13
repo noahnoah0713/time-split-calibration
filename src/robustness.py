@@ -1,20 +1,21 @@
 """
-견고성 검증: 모델·표현·절단연도에 걸친 일관성 확인
+Robustness: consistency across models, representations and cut-off years.
 
-목적: 시간분할 성능 저하와 보정 붕괴가 특정 모델(XGBoost)이나
-      특정 표현(ECFP4)의 산물이 아님을 확인한다.
+Purpose: show that the loss of performance and the calibration collapse under
+      the time split are not artefacts of one model (XGBoost) or one
+      representation (ECFP4).
 
-검증 축:
-  1) 모델      XGBoost, LightGBM, RandomForest, LogisticRegression
-  2) 표현      ECFP4+desc, ECFP4 단독, MACCS, RDKit 기술자 단독
-  3) 절단연도  2005, 2010, 2015
+Axes:
+  1) model           XGBoost, LightGBM, RandomForest, LogisticRegression
+  2) representation  ECFP4+desc, ECFP4 alone, MACCS, RDKit descriptors alone
+  3) cut-off year    2005, 2010, 2015
 
-사용법:
+Usage:
     python src/robustness.py
 
-출력:
-    results/robustness_models.csv       모델x표현 조합별 결과
-    results/robustness_cutoff.csv       절단연도별 결과
+Output:
+    results/robustness_models.csv       by model x representation
+    results/robustness_cutoff.csv       by cut-off year
     results/robustness_summary.txt
 """
 
@@ -60,10 +61,10 @@ def log(m=""):
     log_lines.append(str(m))
 
 
-# ------------------------------------------------------------- 표현
-# 주 분석 스크립트(temporal_split.py, calibration.py 등)와 동일한 기술자 6종.
-# 이전 판은 4종(NumAromaticRings, FractionCSP3, HeavyAtomCount, RingCount)이
-# 더 들어 있어 같은 조건인데도 주 분석과 AUROC가 어긋났음 -> 6종으로 통일.
+# ------------------------------------------------------------- representations
+# The same six descriptors as the main analysis (temporal_split.py, calibration.py).
+# An earlier version carried four more (NumAromaticRings, FractionCSP3,
+# HeavyAtomCount, RingCount), so AUROC disagreed with the main analysis under
 DESC_FN = [
     Descriptors.MolWt,
     Descriptors.MolLogP,
@@ -74,26 +75,26 @@ DESC_FN = [
 ]
 
 
-# 표현 정의는 _shared.grid_reps() 한 곳에만 있다 (2026-10-01 통합).
-# 예전에는 이 파일과 grid_calibration.py 가 각자 정의해, 값은 같지만
-# dtype 이 달랐다 (이쪽 float32 / 저쪽 int8+float64). 트리 모델은 같은
-# 결과를 냈지만 LogisticRegression 과 LightGBM 이 어긋나, §9.1 과 §9.5 의
-# 같은 칸이 32칸 중 12칸에서 달랐다. dtype 은 주 분석과 같은 쪽으로 맞췄다.
+# The representations are defined only in _shared.grid_reps() (unified 2026-10-01).
+# This file and grid_calibration.py used to define them separately: the values
+# agreed but the dtypes did not (float32 here, int8+float64 there). The tree
+# models gave the same results while LogisticRegression and LightGBM did not,
+# so 12 of the 32 cells differed between §9.1 and §9.5. The dtype now follows the main analysis.
 REPS = _shared.grid_reps()
 rep_ecfp_desc = REPS["ECFP4+desc"]
 
 
-# ------------------------------------------------------------- 모델
+# ------------------------------------------------------------- models
 def models():
-    """모델 정의는 _shared.grid_models() 한 곳에만 있다 (2026-09-30 통합).
-    예전에는 이 파일과 grid_calibration.py 가 각자 정의해, 같은 이름의 모델이
-    RandomForest min_samples_leaf / LightGBM num_leaves·max_depth /
-    LogisticRegression max_iter 에서 달랐다. 그 결과 §9.1 과 §9.5 의
-    '32조합' 이 실제로는 다른 격자였다."""
+    """The models are defined only in _shared.grid_models() (unified 2026-09-30).
+    This file and grid_calibration.py used to define them separately, and the
+    same model name differed in RandomForest min_samples_leaf, LightGBM
+    num_leaves and max_depth, and LogisticRegression max_iter. The '32
+    combinations' of §9.1 and §9.5 were therefore different grids."""
     return _shared.grid_models()
 
 
-# ------------------------------------------------------------- 평가
+# ------------------------------------------------------------- evaluation
 def ece(y, p, n_bins=N_BINS):
     edges = np.linspace(0, 1, n_bins + 1)
     tot = 0.0
@@ -106,9 +107,9 @@ def ece(y, p, n_bins=N_BINS):
 
 
 def calib_slope(y, p):
-    # 2026-10-20: XGBoost 의 predict_proba 는 float32 다. 캐스팅하지
-    # 않으면 로짓과 로지스틱 적합이 단정밀도로 일어난다
-    # (src/diff_ladder.py 단계 10). float64 로 통일한다.
+    # 2026-10-20: XGBoost's predict_proba returns float32. Without a cast the
+    # logit and the logistic fit run in single precision (see step 10 of
+    # src/diff_ladder.py). Everything is promoted to float64.
     p = np.asarray(p, dtype=np.float64)
     lp = np.log(np.clip(p, EPS, 1 - EPS) / np.clip(1 - p, EPS, 1 - EPS))
     lr = LogisticRegression(penalty=None, solver="lbfgs", max_iter=1000)
@@ -157,13 +158,13 @@ def run_models(name, df, cutoff=2010):
     te = ~tr
 
     log("=" * 74)
-    log(f"{name} - 모델x표현 조합별 검증 (절단 {cutoff})")
+    log(f"{name} - by model x representation (cut-off {cutoff})")
     log("=" * 74)
-    log(f"학습 {tr.sum()} / 검증 {te.sum()}")
+    log(f"train {tr.sum()} / held-out {te.sum()}")
     log()
     log(
-        f"{'표현':13s} {'모델':13s} {'무작위':>8s} {'시간분할':>8s} "
-        f"{'ΔAUROC':>8s} {'ECE무작위':>9s} {'ECE시간':>8s} {'ECE배율':>7s}"
+        f"{'representation':13s} {'model':13s} {'random':>8s} {'time split':>8s} "
+        f"{'dAUROC':>8s} {'ECE random':>9s} {'ECE time':>8s} {'ECE ratio':>7s}"
     )
     log("-" * 82)
 
@@ -198,7 +199,7 @@ def run_models(name, df, cutoff=2010):
                     f"{t['ECE']:8.4f} {ratio:7.2f}"
                 )
             except Exception as e:
-                log(f"{rname:13s} {mname:13s} 실패: {str(e)[:40]}")
+                log(f"{rname:13s} {mname:13s} failed: {str(e)[:40]}")
     log()
     return pd.DataFrame(rows)
 
@@ -210,11 +211,11 @@ def run_cutoffs(name, df):
     yr = df["approval_year"].values
 
     log("=" * 74)
-    log(f"{name} - 절단연도 민감도 (ECFP4+desc, XGBoost)")
+    log(f"{name} - cut-off year sensitivity (ECFP4+desc, XGBoost)")
     log("=" * 74)
     log(
-        f"{'절단':>6s} {'학습n':>7s} {'검증n':>7s} {'검증양성':>8s} "
-        f"{'무작위':>8s} {'시간분할':>8s} {'ΔAUROC':>8s} {'ECE배율':>7s}"
+        f"{'cut-off':>6s} {'train n':>7s} {'held n':>7s} {'held pos':>8s} "
+        f"{'random':>8s} {'time split':>8s} {'dAUROC':>8s} {'ECE ratio':>7s}"
     )
     log("-" * 70)
 
@@ -224,7 +225,7 @@ def run_cutoffs(name, df):
         tr = yr < cut
         te = ~tr
         if te.sum() < 40 or len(np.unique(y[te])) < 2 or tr.sum() < 100:
-            log(f"{cut:6d} 표본 부족 (학습 {tr.sum()}, 검증 {te.sum()})")
+            log(f"{cut:6d} too few (train {tr.sum()}, held-out {te.sum()})")
             continue
         m = mk().fit(X[tr], y[tr])
         p = m.predict_proba(X[te])[:, 1]
@@ -269,7 +270,7 @@ def main():
         cr.append(run_cutoffs(nm, df))
 
     if not mr:
-        log("데이터 파일 없음")
+        log("data file missing")
         return
 
     M = pd.concat(mr, ignore_index=True)
@@ -278,43 +279,43 @@ def main():
     C.to_csv(RES / "robustness_cutoff.csv", index=False)
 
     log("=" * 74)
-    log("일관성 판정")
+    log("consistency")
     log("=" * 74)
     for ds in M["dataset"].unique():
         s = M[M.dataset == ds]
         n_pos = (s.d_auroc > 0).sum()
         n_ece = (s.ece_ratio > 1).sum()
-        log(f"\n{ds}  (조합 {len(s)}개)")
+        log(f"\n{ds}  ({len(s)} combinations)")
         log(
-            f"  ΔAUROC > 0 인 조합: {n_pos}/{len(s)} "
-            f"(중앙값 {s.d_auroc.median():+.4f}, "
-            f"범위 {s.d_auroc.min():+.4f}~{s.d_auroc.max():+.4f})"
+            f"  combinations with dAUROC > 0: {n_pos}/{len(s)} "
+            f"(median {s.d_auroc.median():+.4f}, "
+            f"range {s.d_auroc.min():+.4f} to {s.d_auroc.max():+.4f})"
         )
         log(
-            f"  ECE 악화 조합:      {n_ece}/{len(s)} "
-            f"(중앙값 {s.ece_ratio.median():.2f}배, "
-            f"범위 {s.ece_ratio.min():.2f}~{s.ece_ratio.max():.2f}배)"
+            f"  combinations with worse ECE: {n_ece}/{len(s)} "
+            f"(median {s.ece_ratio.median():.2f}x, "
+            f"range {s.ece_ratio.min():.2f} to {s.ece_ratio.max():.2f})"
         )
-        log(f"  보정기울기 중앙값:  {s.slope_temporal.median():.3f} (1이 이상적)")
-        # 판정
+        log(f"  median calibration slope: {s.slope_temporal.median():.3f} (1 is ideal)")
+        # verdict
         if n_pos >= len(s) * 0.8 and n_ece >= len(s) * 0.8:
-            log("  => 모델·표현에 무관하게 일관된 패턴")
+            log("  => consistent regardless of model or representation")
         elif n_pos >= len(s) * 0.6:
-            log("  => 대체로 일관하나 일부 조합에서 예외")
+            log("  => broadly consistent, with exceptions in a few combinations")
         else:
-            log("  => 일관성 부족 - 특정 조합에 의존할 가능성")
+            log("  => not consistent - the result may depend on particular combinations")
 
     if len(C):
-        log("\n절단연도 민감도")
+        log("\ncut-off year sensitivity")
         for ds in C["dataset"].unique():
             s = C[C.dataset == ds]
             log(
                 f"  {ds}: ΔAUROC "
-                f"{', '.join(f'{r.cutoff}년 {r.d_auroc:+.3f}' for _, r in s.iterrows())}"
+                f"{', '.join(f'{r.cutoff} {r.d_auroc:+.3f}' for _, r in s.iterrows())}"
             )
 
     (RES / "robustness_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'robustness_models.csv'}")
+    log(f"\nsaved: {RES/'robustness_models.csv'}")
     log(f"      {RES/'robustness_cutoff.csv'}")
     log(f"      {RES/'robustness_summary.txt'}")
 

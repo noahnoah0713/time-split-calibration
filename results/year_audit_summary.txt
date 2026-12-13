@@ -1,16 +1,16 @@
-승인연도 배정 검수
+approval year audit
 ======================================================================
-Drugs@FDA 고유 성분 2,745개, 연도 1939-2026
-1982년 이전 승인으로 기록된 성분: 818개 (29.8%)
-  -> 이 비율이 낮다는 것 자체가 옛 승인 기록의 결손을 보여준다.
+2,745 distinct Drugs@FDA ingredients, years 1939-2026
+ingredients recorded as approved before 1982: 818 (29.8%)
+  -> that this share is low is itself the evidence that old approval records are missing.
 
 ======================================================================
-DILIrank   (n=796, 라벨 공개 2025년)
+DILIrank   (n=796, label released 2025)
 ======================================================================
 
-[1] 라벨 공개연도 이후로 배정: 0건
+[1] assigned later than the label release year: 0
 
-[2] 느슨한 키로 찾은 최소 연도보다 5년 이상 늦게 배정: 7건
+[2] assigned 5 or more years after the earliest year found under a loose key: 7
                compound  assigned_year  min_year_tight  gap  in_heldout
 Riboflavin 5'-phosphate           2016          1947.0 69.0        True
         Codeine sulfate           2009          1952.0 57.0       False
@@ -20,13 +20,13 @@ Riboflavin 5'-phosphate           2016          1947.0 69.0        True
   Norethindrone acetate           1973          1962.0 11.0       False
          Sodium lactate           1971          1965.0  6.0       False
 
-    이 중 절단선을 넘는 것(배정>=2010, 최소<2010): 1건
+    of those, crossing the cut-off (assigned>=2010, earliest<2010): 1
                compound  assigned_year  min_year_tight
 Riboflavin 5'-phosphate           2016          1947.0
 
-[3] 검증군(2010년 이후) 156건 전체 - 육안 검수용
-    (오래된 약이 여기 있으면 매칭 오류다. 예: phenobarbital, vancomycin,
-     amantadine 같은 고전 약물)
+[3] the whole held-out set (2010 onwards), 156 compounds, for review by eye
+    (an old drug here is a matching error; phenobarbital, vancomycin and
+     amantadine are the kind of classic drug to look for)
                      compound  assigned_year
          Phenobarbital sodium           2022
                    Finerenone           2021
@@ -186,16 +186,16 @@ Dabigatran etexilate mesylate           2010
            Ulipristal acetate           2010
 
 ======================================================================
-DICTrank   (n=919, 라벨 공개 2023년)
+DICTrank   (n=919, label released 2023)
 ======================================================================
 
-[1] 라벨 공개연도 이후로 배정: 3건
+[1] assigned later than the label release year: 3
    compound  assigned_year
   NILOTINIB           2025
  AMANTADINE           2024
 SELUMETINIB           2025
 
-[2] 느슨한 키로 찾은 최소 연도보다 5년 이상 늦게 배정: 21건
+[2] assigned 5 or more years after the earliest year found under a loose key: 21
                            compound  assigned_year  min_year_tight  gap  in_heldout
                           OXYCODONE           2016          1950.0 66.0        True
                     CODEINE SULFATE           2009          1952.0 57.0       False
@@ -219,7 +219,7 @@ CLINDAMYCIN PALMITATE HYDROCHLORIDE           1986          1970.0 16.0       Fa
                      DESVENLAFAXINE           2013          2008.0  5.0        True
                         SELUMETINIB           2025          2020.0  5.0        True
 
-    이 중 절단선을 넘는 것(배정>=2010, 최소<2010): 6건
+    of those, crossing the cut-off (assigned>=2010, earliest<2010): 6
       compound  assigned_year  min_year_tight
      OXYCODONE           2016          1950.0
     AMANTADINE           2024          1968.0
@@ -228,9 +228,9 @@ CLINDAMYCIN PALMITATE HYDROCHLORIDE           1986          1970.0 16.0       Fa
      NILOTINIB           2025          2007.0
 DESVENLAFAXINE           2013          2008.0
 
-[3] 검증군(2010년 이후) 267건 전체 - 육안 검수용
-    (오래된 약이 여기 있으면 매칭 오류다. 예: phenobarbital, vancomycin,
-     amantadine 같은 고전 약물)
+[3] the whole held-out set (2010 onwards), 267 compounds, for review by eye
+    (an old drug here is a matching error; phenobarbital, vancomycin and
+     amantadine are the kind of classic drug to look for)
                         compound  assigned_year
                        NILOTINIB           2025
                      SELUMETINIB           2025
@@ -501,13 +501,13 @@ HEXAMINOLEVULINATE HYDROCHLORIDE           2010
              CEFTAROLINE FOSAMIL           2010
 
 ======================================================================
-[4] 두 데이터셋 공통 화합물 531개의 연도 일치 여부
-    불일치: 0건
+[4] year agreement for the 531 compounds present in both datasets
+    disagreeing: 0
 ======================================================================
-[5] 절단선을 넘는 수정 후보 7건 -> results/year_corrections.csv
-    이 화합물들은 배정연도상 검증군이지만 실제로는 학습군에 속한다.
-    민감도 분석: 이 연도를 적용해 시간분할을 다시 돌리고 결론이
-    유지되는지 확인할 것. 전부 육안 확인 후 적용하라.
+[5] 7 correction candidates crossing the cut-off -> results/year_corrections.csv
+    By their assigned year these compounds are held-out, but they really belong to training.
+    Sensitivity analysis: apply these years, re-run the time split and check the
+    conclusion holds. Review every one by eye before applying them.
  dataset                compound  assigned_year  suggested_year
 DILIrank Riboflavin 5'-phosphate           2016            1947
 DICTrank          DESVENLAFAXINE           2013            2008
@@ -517,7 +517,7 @@ DICTrank               OXYCODONE           2016            1950
 DICTrank              AMANTADINE           2024            1968
 DICTrank              DICLOFENAC           2013            1988
 ======================================================================
-[6] 승인연도 매칭 방식 -> results/year_match_types.csv
+[6] how the approval years were matched -> results/year_match_types.csv
  dataset    match_type   n  n_pre_cutoff  n_post_cutoff  min_year  max_year
 DILIrank         exact 785           630            155      1939      2022
 DILIrank salt_stripped   5             4              1      1960      2018

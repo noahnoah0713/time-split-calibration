@@ -1,9 +1,9 @@
-"""입력이 무엇이든 성립해야 하는 성질.
+"""Properties that have to hold whatever the input.
 
-정답 대조(test_metrics.py)는 손으로 계산할 수 있는 작은 예제만 덮는다.
-여기서는 임의의 입력에 대해 깨지면 안 되는 성질을 본다. 부호 하나,
-클리핑 한 번, 구간 경계 하나가 틀어지면 작은 예제는 넘어가도 이쪽이
-걸린다. 난수는 전부 고정 seed 라 실행할 때마다 같은 입력을 쓴다.
+The right-answer checks (test_metrics.py) cover only small examples that can be computed
+by hand. Here the properties that must not break on arbitrary input are checked. One sign,
+one clipping, one bin edge going wrong can slip past a small example and is caught here.
+The randomness all uses a fixed seed, so every run uses the same input.
 """
 
 import os
@@ -39,13 +39,13 @@ class EceProperties(unittest.TestCase):
             self.assertLessEqual(e, 1.0)
 
     def test_constant_forecast_equals_the_gap_to_the_base_rate(self):
-        # 모두 같은 값을 예측하면 ECE 는 |실제 양성률 - 그 값| 이다.
+        # With every prediction the same value, ECE is |actual positive rate - that value|.
         y = np.array([1] * 30 + [0] * 70)
         p = np.full(100, 0.45)
         self.assertAlmostEqual(S.ece(y, p), abs(0.30 - 0.45), places=12)
 
     def test_more_bins_never_lowers_it_below_the_coarse_value_by_much(self):
-        # 구간을 잘게 쪼개면 ECE 는 보통 커진다. 작아지더라도 미세해야 한다.
+        # Finer bins usually make ECE larger. If it gets smaller, it has to be marginal.
         y, p = sample(n=2000, seed=5)
         self.assertGreaterEqual(S.ece(y, p, n_bins=20) + 1e-9, S.ece(y, p, n_bins=5))
 
@@ -61,8 +61,8 @@ class DecompositionProperties(unittest.TestCase):
             self.assertLessEqual(d["uncertainty"], 0.25)
 
     def test_tracks_the_brier_score_within_the_binning_error(self):
-        # 10구간이면 구간 안의 예측값 분산만큼 어긋난다. 200회 중
-        # 최대 0.0043 이었으므로 0.01 이면 넉넉하면서도 느슨하지 않다.
+        # With 10 bins it differs by the variance of the predictions inside a bin. Over 200 repeats
+        # the largest was 0.0043, so 0.01 is generous without being loose.
         for seed in range(20):
             y, p = sample(seed=seed)
             d = S.decompose(y, p)
@@ -70,8 +70,8 @@ class DecompositionProperties(unittest.TestCase):
             self.assertLess(abs(d["brier_approx"] - brier), 0.01)
 
     def test_row_order_does_not_matter(self):
-        # 부동소수점 덧셈 순서 때문에 비트까지 같지는 않다. 1e-12 이면
-        # 순서 효과는 통과하고 실제 계산 오류는 걸린다.
+        # Floating-point addition order means it is not identical to the bit. 1e-12
+        # lets the ordering effect through and still catches a real computation error.
         y, p = sample()
         r = np.random.default_rng(2)
         o = r.permutation(len(y))
@@ -93,7 +93,7 @@ class BinTableProperties(unittest.TestCase):
         self.assertEqual(means, sorted(means))
 
     def test_every_point_lands_in_exactly_one_bin(self):
-        # 0.0 과 1.0 을 포함해도 총합이 유지되어야 한다.
+        # The total has to hold even with 0.0 and 1.0 included.
         y = np.array([0, 1, 0, 1])
         p = np.array([0.0, 1.0, 0.5, 0.1])
         self.assertEqual(sum(n for _, _, n in S.bin_table(y, p)), 4)
@@ -107,8 +107,8 @@ class SlopeProperties(unittest.TestCase):
         self.assertAlmostEqual(S.calib_slope(y, p), S.calib_slope(y[o], p[o]), places=8)
 
     def test_scaling_the_logit_divides_the_slope(self):
-        # 로짓을 c 배 하면 기울기는 정확히 1/c 배가 된다. 로짓 변환이나
-        # 클리핑이 틀어지면 이 항등식이 먼저 깨진다.
+        # Multiplying the logit by c makes the slope exactly 1/c. If the logit transform or
+        # the clipping goes wrong, this identity is the first thing to break.
         r = np.random.default_rng(3)
         lp = r.normal(0, 2, 4000)
         p = 1 / (1 + np.exp(-lp))

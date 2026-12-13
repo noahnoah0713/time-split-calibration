@@ -1,16 +1,16 @@
-"""같은 지표의 여러 사본을 각각 정답과 대조한다.
+"""Checks each of the several copies of the same metric against the right answer.
 
-이 저장소는 지표 함수를 한 군데 두지 않았다. ece 는 일곱 번, calib_slope
-와 bin_table 과 murphy_decomposition 은 세 번씩 정의되어 있다. 분석
-스크립트를 하나씩 따로 돌릴 수 있게 하려고 그렇게 두었고, 사본끼리
-어긋나지 않는지는 check_determinism.py 가 본다.
+This repository does not keep its metric functions in one place. ece is defined seven
+times, and calib_slope, bin_table and murphy_decomposition three times each. They were
+left that way so each analysis script can be run on its own, and whether the copies
+disagree is checked by check_determinism.py.
 
-그런데 사본끼리 일치한다는 것은 옳다는 뜻이 아니다. 일곱 개가 똑같이
-틀려 있어도 그 점검은 통과한다. 그래서 여기서는 사본 하나하나를 손으로
-계산한 답과 직접 맞춰본다.
+But the copies agreeing does not mean they are right. That check passes even if all
+seven are wrong in the same way. So here each copy is matched directly against an answer
+computed by hand.
 
-정의 개수도 함께 고정한다. 사본을 하나 더 만들고 등록하지 않으면
-여기서 걸린다 (기대값의 출처는 results/metric_duplicates.csv).
+The number of definitions is pinned too. Adding a copy without registering it is caught
+here (the expected values come from results/metric_duplicates.csv).
 """
 
 import contextlib
@@ -28,13 +28,13 @@ sys.path.insert(0, os.path.join(ROOT, "src"))
 
 
 def _quiet_import(name):
-    """분석 스크립트는 들여올 때 머리글을 찍는다. 조용히 들여온다."""
+    """An analysis script prints a header when imported. Import it quietly."""
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
         return __import__(name)
 
 
-# 정답은 tests/test_metrics.py 와 같다. 손으로 계산한 값이다.
+# The right answers are the same as in tests/test_metrics.py. They were computed by hand.
 Y2 = np.array([0] * 10 + [1] * 10)
 P2 = np.array([0.05] * 10 + [0.95] * 10)
 ECE2 = 0.05
@@ -135,12 +135,12 @@ class EverySlope(unittest.TestCase):
 
 
 class Float32Regression(unittest.TestCase):
-    """10-20 과 10-21 에 잡힌 정밀도 결함을 네 군데 모두에서 고정한다.
+    """Pins the precision defects found on 10-20 and 10-21 in all four places.
 
-    같은 값을 float32 와 float64 로 넣으면 답이 완전히 같아야 한다.
-    로짓 변환 전에 float64 로 올리지 않으면 1e-9 수준으로 갈라진다.
-    열 번째 결함은 이름이 calib_slope 가 아니라는 이유로 사본 목록에서
-    빠져 있었다. 이름이 아니라 동작으로 걸러내려고 둔 검사다.
+    Putting the same value in as float32 and as float64 has to give exactly the same answer.
+    Without widening to float64 before the logit transform they part at the 1e-9 level.
+    The tenth defect was missing from the copy list because its name was not calib_slope.
+    This check is here to catch them by behaviour rather than by name.
     """
 
     def setUp(self):

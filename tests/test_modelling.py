@@ -1,13 +1,12 @@
-"""모델링 쪽의 성질 검사 — 수치가 아니라 규약을 고정한다.
+"""Property checks on the modelling side - pinning the contract rather than the numbers.
 
-지표 함수와 달리 featurize·make_model 의 출력은 라이브러리 버전에 따라
-값이 달라진다(rdkit 의 기술자 구현, 부스팅 라이브러리의 수치 경로).
-그래서 여기서는 특정 값을 고정하지 않고, 버전이 바뀌어도 반드시
-성립해야 하는 것만 본다 — 모양, 자료형, 같은 입력에 같은 출력,
-같은 seed 에 같은 예측.
+Unlike the metric functions, the output of featurize and make_model changes value with the
+library version (rdkit's descriptor implementation, the boosting library's numeric path).
+So no particular value is pinned here; only what has to hold whatever the version does -
+shape, dtype, the same output for the same input, and the same predictions for the same seed.
 
-rdkit·xgboost·scikit-learn 이 필요하다. CI 의 tests 작업은
-requirements.txt 로 설치한 뒤 이 파일을 돌린다.
+rdkit, xgboost and scikit-learn are needed. CI's tests job installs from
+requirements.txt and then runs this file.
 """
 
 import os
@@ -20,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import _shared as S
 
-# 작고 서로 다른 분자들. 값이 아니라 규약을 보는 것이므로 10개면 충분하다.
+# Small, distinct molecules. The contract is what is checked rather than the values, so 10 is enough.
 SMILES = [
     "CCO",
     "CC(=O)Oc1ccccc1C(=O)O",
@@ -52,9 +51,9 @@ class Featurize(unittest.TestCase):
         self.assertTrue(np.isfinite(self.X[:, -6:]).all())
 
     def test_molecular_weight_column_is_ordered_as_documented(self):
-        # 마지막 여섯 열은 MolWt, MolLogP, TPSA, HDonors, HAcceptors, RotB 순이다.
-        # 에탄올(46) 이 이부프로펜(206) 보다 가볍다는 것만 본다 — 구현에
-        # 무관하게 성립하고, 열 순서가 뒤바뀌면 깨진다.
+        # The last six columns are MolWt, MolLogP, TPSA, HDonors, HAcceptors, RotB in that order.
+        # All that is checked is that ethanol (46) is lighter than ibuprofen (206) - which holds
+        # whatever the implementation, and breaks if the column order is swapped.
         mw = self.X[:, -6]
         self.assertLess(mw[0], mw[4])
         self.assertLess(mw[0], 60)
@@ -80,16 +79,16 @@ class Models(unittest.TestCase):
             self.assertIn(name, g)
 
     def test_lightgbm_is_in_the_grid_exactly_when_it_is_installed(self):
-        # grid_models() 는 lightgbm 이 없으면 조용히 3종만 돌려준다. 그러면
-        # 격자가 32칸이 아니라 24칸이 되고, verify11 은 두 파일을 서로
-        # 비교하므로 양쪽이 같이 줄면 알아차리지 못한다. 논문 수치는 4종
-        # 격자에서 나온 것이므로 이 조건을 눈에 보이게 고정해 둔다.
+        # grid_models() quietly returns only 3 models when lightgbm is absent. The grid
+        # then becomes 24 cells rather than 32, and verify11 compares two files against
+        # each other, so it does not notice when both sides shrink together. The paper's numbers
+        # come from a 4-model grid, so this condition is pinned visibly.
         import importlib.util
 
         has = importlib.util.find_spec("lightgbm") is not None
         self.assertEqual("LightGBM" in S.grid_models(), has)
         if not has:
-            self.skipTest("lightgbm 이 없다 — 격자는 24칸으로 줄어든다")
+            self.skipTest("lightgbm is absent - the grid shrinks to 24 cells")
 
     def test_deterministic_forest_repeats_itself(self):
         X = S.featurize(SMILES)

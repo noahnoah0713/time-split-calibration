@@ -1,0 +1,30 @@
+Brier decomposition before and after the label-conflict filter - Results §15
+==============================================================================
+cut-off 2010 | random baseline averaged over 20 (prevalence not matched = R1) | seed 42
+
+DILIrank   before the filter n=797   held-out 156  computing the random baseline ...
+DILIrank   after the filter (reported) n=796   held-out 156  computing the random baseline ...
+DICTrank   before the filter n=932   held-out 270  computing the random baseline ...
+DICTrank   after the filter (reported) n=919   held-out 267  computing the random baseline ...
+
+==============================================================================
+results
+==============================================================================
+dataset   variant              nheld-out    AUROC      ECE random ECE   ratio   share%
+------------------------------------------------------------------------------
+DILIrank  before the filter   797    156   0.6481   0.4325     0.1299    3.33     85.6
+DILIrank  after the filter (reported)   796    156   0.6476   0.4384     0.1300    3.37     86.1
+DICTrank  before the filter   932    270   0.6022   0.2766     0.1315    2.10     84.5
+DICTrank  after the filter (reported)   919    267   0.6198   0.2702     0.1377    1.96     82.5
+------------------------------------------------------------------------------
+
+verdict
+  DILIrank  calibration share  before 85.6%  ->  after 86.1%   (+0.5 pp, up)
+  DICTrank  calibration share  before 84.5%  ->  after 82.5%   (-2.0 pp, down)
+
+  [how to read] If the two datasets move in opposite directions, the
+                filter was not chosen to favour the reported result. If
+                they both move the same way, the text has to say so.
+
+saved: /Users/noah/Desktop/연구/FDA/results/prefilter_share.csv
+      /Users/noah/Desktop/연구/FDA/results/prefilter_share_summary.txt

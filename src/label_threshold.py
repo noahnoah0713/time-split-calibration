@@ -1,51 +1,55 @@
-"""라벨 이진화 민감도 — 결론이 라벨을 어떻게 잘랐느냐의 산물인가.
+"""Sensitivity to the label threshold - is the conclusion an artefact of where
+the labels were cut?
 
-왜 필요한가 (가장 급한 민감도)
-------------------------------
-두 원자료는 모두 3단계 라벨이다.
+Why this is needed (the most pressing sensitivity)
+--------------------------------------------------
+Both source lists carry three-level labels.
 
     DILIrank   vNo 334 / vLess 321 / vMost 205
     DICTrank   no  253 / less  413 / most  253
 
-주 분석은 less 와 most 를 함께 양성으로 묶었다(양성률 0.61 / 0.72).
-문헌에서 흔히 쓰는 다른 선택은 most 만 양성 이고, 그러면 양성률이
-0.24 / 0.28 로 절반 이하로 떨어진다.
+The main analysis treats less and most together as positive (positive rates
+0.61 / 0.72). The other common choice in the literature is most alone, which
+drops the positive rate to 0.24 / 0.28, less than half.
 
-이 논문의 중심 주장은 "학습·검증 유병률 격차가 보정오차를 만든다" 이다.
-그런데 그 유병률을 정하는 것이 바로 이 이진화 선택이다. 따라서 심사자의
-질문은 피할 수 없다 — "당신 결론은 라벨을 어떻게 잘랐느냐의 산물 아닌가."
-§16(큐레이션 민감도)은 결정 3건을 다루지만 라벨 역치는 거기 없다.
+The central claim of this paper is that the gap in prevalence between
+training and held-out sets produces the calibration error - and it is this
+binarisation that sets that prevalence. So the referee's question is
+unavoidable: is your conclusion an artefact of where you cut the labels?
+§16 (curation sensitivity) covers three decisions, and the label threshold is
+not among them.
 
-설계 (주 분석과 같은 파이프라인을 대체 라벨로 반복)
---------------------------------------------------
-  라벨 정의 두 가지
-    L1  less+most 양성  ← 주 분석
-    L2  most 만 양성    ← 대체
-  각각에 대해
-    T   시간분할
-    R1  무작위 (표준)
-    R2  무작위 + 검증군 양성률 맞춤
-    R3  무작위 + 학습·검증 양성률 맞춤
-  → §8 의 ECE 배율과 §16 사다리를 두 라벨에서 나란히 낸다.
+Design (the main pipeline repeated with the alternative labels)
+---------------------------------------------------------------
+  Two label definitions
+    L1  less+most positive  <- the main analysis
+    L2  most only positive  <- the alternative
+  For each of them
+    T   time split
+    R1  random (standard)
+    R2  random + held-out positive rate matched
+    R3  random + training and held-out rates matched
+  -> the ECE ratio of §8 and the ladder of §16, side by side for both labels.
 
-읽는 법
-  L2 에서도 배율이 1 을 넘고 사다리의 순서(R1 > R2 > R3)가 유지되면,
-  결론은 라벨 역치에 강건하다. 무너지면 본문의 주장 범위를 "less 를
-  양성으로 보는 정의 아래에서" 로 좁혀야 한다 — 그 경우에도 숨기지 말고
-  그대로 적는다.
+How to read it
+  If the ratio exceeds 1 under L2 as well and the ladder keeps its order
+  (R1 > R2 > R3), the conclusion is robust to the threshold. If it breaks,
+  the claim has to be narrowed to 'under the definition that treats less as
+  positive' - and that has to be written plainly rather than hidden.
 
-주의
-  L2 는 양성률이 낮아 양성 표본 수가 줄어든다(DILIrank 검증군 양성
-  L1 48개 → L2 21개). 그래서 L2 의 구간은 넓고, L1 과 L2 의 배율을
-  직접 빼서 비교하면 안 된다. 각자 자기 대조군과 비교한다.
+Note
+  L2 has a lower positive rate and so fewer positive compounds (DILIrank
+  held-out positives fall from 48 under L1 to 21 under L2). Its intervals are
+  therefore wide, and the ratios of L1 and L2 must not be subtracted from one
+  another. Each is compared with its own control.
 
-사용법
+Usage
+-----
+    python src/label_threshold.py              # 100 control repeats
+    python src/label_threshold.py --reps 10    # a quick check
+
+Output
 ------
-    python src/label_threshold.py              # 대조군 100회
-    python src/label_threshold.py --reps 10    # 짧게 점검
-
-출력
-----
     results/label_threshold.csv
     results/label_threshold_summary.txt
 """
@@ -71,7 +75,7 @@ RES = os.path.join(ROOT, "results")
 os.makedirs(RES, exist_ok=True)
 log = S.Log()
 
-# 원자료의 3단계 라벨 열 이름과 '가장 심각' 범주 (데이터셋마다 표기가 다르다)
+# the three-level label column and the 'most severe' category (the wording differs by dataset)
 LABCOL = {
     "DILIrank": ("label", "vMost", ("vLess", "vMost")),
     "DICTrank": ("label", "most", ("less", "most")),
@@ -102,13 +106,13 @@ def evaluate(X, y, tr, te):
 def run(name, fn, reps):
     df = S.load(os.path.join(PROC, fn))
     col, most, both = LABCOL[name]
-    assert col in df.columns, "%s 에 %s 열이 없다" % (name, col)
+    assert col in df.columns, "%s has no %s column" % (name, col)
     raw = df[col].astype(str).str.strip()
-    # 표기 흔들림(대소문자·공백)을 흡수한다
+    # absorb differences in case and spacing
     low = raw.str.lower()
-    y_l1 = df["y"].values  # 주 분석 라벨
+    y_l1 = df["y"].values  # the main-analysis label
     y_l2 = (low == most.lower()).astype(int).values
-    # L1 이 실제로 less+most 와 일치하는지 확인한다 (파이프라인 신뢰 검사)
+    # check that L1 really equals less+most (a trust check on the pipeline)
     y_chk = low.isin([b.lower() for b in both]).astype(int).values
     n_mis = int((y_l1 != y_chk).sum())
     X = S.featurize(df["smiles"].tolist())
@@ -116,41 +120,44 @@ def run(name, fn, reps):
     tr, te = np.where(tr_m)[0], np.where(te_m)[0]
 
     log("=" * 108)
-    log("%s   3단계 라벨 분포: %s" % (name, dict(raw.value_counts())))
-    log("  L1(주 분석, %s 양성) 과 CSV y 열 불일치: %d개" % ("+".join(both), n_mis))
+    log("%s   three-level label distribution: %s" % (name, dict(raw.value_counts())))
     log(
-        "  L1 전체 양성률 %.4f / L2(%s 만 양성) 전체 양성률 %.4f"
+        "  L1 (main analysis, %s positive) against the y column of the CSV: %d disagree"
+        % ("+".join(both), n_mis)
+    )
+    log(
+        "  overall positive rate L1 %.4f / L2 (%s only) %.4f"
         % (float(y_l1.mean()), most, float(y_l2.mean()))
     )
     log("=" * 108)
 
     rows = []
-    for ltag, y in (("L1 less+most", y_l1), ("L2 most 만", y_l2)):
+    for ltag, y in (("L1 less+most", y_l1), ("L2 most only", y_l2)):
         if len(np.unique(y[te])) < 2 or len(np.unique(y[tr])) < 2:
-            log("%s — 한쪽 클래스가 비어 건너뜀" % ltag)
+            log("%s - one class is empty, skipped" % ltag)
             continue
         rate_te = float(y[te].mean())
         rate_tr = float(y[tr].mean())
         obs = evaluate(X, y, tr, te)
         log("")
         log(
-            "%s   학습 양성률 %.4f / 검증 양성률 %.4f (격차 %+.4f) / "
-            "검증 양성 %d개" % (ltag, rate_tr, rate_te, rate_te - rate_tr, int(y[te].sum()))
+            "%s   training positive rate %.4f / held-out %.4f (gap %+.4f) / "
+            "held-out positives %d" % (ltag, rate_tr, rate_te, rate_te - rate_tr, int(y[te].sum()))
         )
         log(
             "%-34s %8s %8s %8s %8s %8s %8s"
-            % ("설정", "AUROC", "ECE", "기울기", "배율", "유효반복", "p")
+            % ("setting", "AUROC", "ECE", "slope", "ratio", "valid repeats", "p")
         )
         log("-" * 94)
         log(
             "%-34s %8.4f %8.4f %8.4f %8s %8s %8s"
-            % ("T. 시간분할", obs["auroc"], obs["ece"], obs["slope"], "—", "—", "—")
+            % ("T. time split", obs["auroc"], obs["ece"], obs["slope"], "—", "—", "—")
         )
         rows.append(
             {
                 "dataset": name,
                 "label_def": ltag,
-                "setting": "T. 시간분할",
+                "setting": "T. time split",
                 "n_train": len(tr),
                 "n_test": len(te),
                 "rate_train": rate_tr,
@@ -165,9 +172,9 @@ def run(name, fn, reps):
         )
 
         for stag, mt, mr in (
-            ("R1. 무작위 (표준)", False, False),
-            ("R2. 무작위 + 검증군 비율맞춤", True, False),
-            ("R3. 무작위 + 학습·검증 비율맞춤", True, True),
+            ("R1. random (standard)", False, False),
+            ("R2. random + held-out rate matched", True, False),
+            ("R3. random + train and held-out rates matched", True, True),
         ):
             E, A, SL = [], [], []
             for i in range(reps):
@@ -187,7 +194,7 @@ def run(name, fn, reps):
                 A.append(e["auroc"])
                 SL.append(e["slope"])
             if not E:
-                log("%-34s 유효 반복 0회 — 건너뜀" % stag)
+                log("%-34s no valid repeats - skipped" % stag)
                 continue
             E = np.array(E)
             n_ge = int((E >= obs["ece"]).sum())
@@ -234,8 +241,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reps", type=int, default=100)
     a = ap.parse_args()
-    log("라벨 이진화 민감도 — 결론이 라벨 역치의 산물인가")
-    log("대조군 반복 %d회, 시드 %d" % (a.reps, S.SEED))
+    log("Label threshold sensitivity - is the conclusion an artefact of the threshold?")
+    log("%d control repeats, seed %d" % (a.reps, S.SEED))
     log("")
     rows = []
     for name, fn in S.DATASETS:
@@ -244,12 +251,12 @@ def main():
     out.to_csv(os.path.join(RES, "label_threshold.csv"), index=False, encoding="utf-8")
 
     log("=" * 108)
-    log("판정")
+    log("verdict")
     log("=" * 108)
-    log("[읽는 법] L2 에서도 배율이 1 을 넘고 R1 > R2 > R3 순서가 유지되면")
-    log("          결론은 라벨 역치에 강건하다. 무너지면 주장 범위를 L1 정의")
-    log("          아래로 좁혀야 한다. L2 는 양성 표본이 적어 불확실성이 크므로")
-    log("          L1 과 L2 의 배율을 직접 빼서 비교하면 안 된다.")
+    log("[how to read] If the ratio exceeds 1 under L2 too and the order R1 > R2 > R3")
+    log("              holds, the conclusion is robust to the threshold. If not, the")
+    log("              claim has to be narrowed to the L1 definition. L2 has few")
+    log("              positives and wide uncertainty, so do not subtract the L1 and L2 ratios.")
     log("")
     for d in out.dataset.unique():
         for ltag in out[out.dataset == d].label_def.unique():
@@ -259,7 +266,7 @@ def main():
                 continue
             t = t.iloc[0]
             log(
-                "  %s / %s — 검증 양성 %d개, 격차 %+.4f, 시간분할 ECE %.4f"
+                "  %s / %s - held-out positives %d, gap %+.4f, time-split ECE %.4f"
                 % (d, ltag, int(t.n_test_pos), t.rate_test - t.rate_train, t.ece)
             )
             seq = []
@@ -270,7 +277,7 @@ def main():
                 rr = rr.iloc[0]
                 seq.append(float(rr.ece_ratio))
                 log(
-                    "      %-34s 배율 %.2f  p %.4f  (%d/%d)"
+                    "      %-34s ratio %.2f  p %.4f  (%d/%d)"
                     % (
                         rr.setting,
                         rr.ece_ratio,
@@ -281,14 +288,14 @@ def main():
                 )
             if len(seq) == 3:
                 log(
-                    "      → 배율 전부 1 초과: %s / 사다리 단조감소(R1>R2>R3): %s"
+                    "      -> every ratio above 1: %s / ladder decreasing (R1>R2>R3): %s"
                     % (
-                        "예" if all(x > 1 for x in seq) else "**아니오**",
-                        "예" if seq[0] > seq[1] > seq[2] else "**아니오**",
+                        "yes" if all(x > 1 for x in seq) else "**no**",
+                        "yes" if seq[0] > seq[1] > seq[2] else "**no**",
                     )
                 )
             log("")
-    log("저장: %s" % os.path.join(RES, "label_threshold.csv"))
+    log("saved: %s" % os.path.join(RES, "label_threshold.csv"))
     log("      %s" % os.path.join(RES, "label_threshold_summary.txt"))
     log.save(Path(RES) / "label_threshold_summary.txt")
 

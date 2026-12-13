@@ -1,50 +1,56 @@
-"""라벨 지연을 넣어도 주기적 재학습이 남는가 — 한계 25를 닫는다 (2026-10-21).
+"""Does periodic retraining survive a label delay - closing limitation 25 (2026-10-21).
 
-왜 필요한가
------------
-§34 는 해마다 다시 학습하고 다시 보정하면 ECE 가 0.1655 / 0.1759 내려간다고
-냈고, 그것이 이 논문에서 유일하게 작동하는 처방이다. 그런데 §34 는 승인
-연도에 간독성·심장독성 라벨이 이미 확정돼 있다고 보고 학습창에 넣는다.
-현실에서는 라벨이 쌓이는 데 시간이 걸린다(§12 라벨 성숙도). 그래서 §34 의
-회복분은 상한이고, 한계 25 가 그 사실을 적으면서 "라벨 지연을 넣으려면
-외부 자료가 필요하고 이 데이터로는 할 수 없다" 고 적었다.
+Why this is needed
+------------------
+§34 found that refitting and recalibrating every year lowers ECE by 0.1655 /
+0.1759, the one prescription in this paper that works. But §34 puts a
+compound into the training window assuming its hepatotoxicity or
+cardiotoxicity label was already settled in its approval year. In reality
+labels accumulate over time (§12, label maturity). So the recovery in §34 is
+an upper bound, and limitation 25 records that while adding that introducing
+a label delay would need external data and cannot be done here.
 
-그 절반은 틀렸다. 실제 지연이 몇 년인지 알려면 외부 자료가 필요하지만,
-지연을 가정으로 쓸어보는 것은 이 데이터로 할 수 있다. 연도 T 에서
-학습창을 만들 때 approval_year < T 대신
+Half of that is wrong. Knowing the real delay would need external data, but
+sweeping the delay as an assumption can be done with this data. When the
+training window for year T is built, replacing approval_year < T with
 
     approval_year <= T - 1 - d
 
-로 바꾸면, 승인 후 d 년이 지나 라벨이 익은 분자만 학습에 들어간다. d 를
-0·1·2·3·5 로 쓸면 §34 의 회복분이 어느 지연에서 사라지는지 나온다.
-결론이 "상한이다" 에서 "지연 d 년까지는 이만큼 남는다" 로 바뀐다.
+admits only the compounds whose labels have had d years to mature. Sweeping
+d over 0, 1, 2, 3 and 5 shows at what delay the recovery of §34 disappears,
+and turns 'this is an upper bound' into 'this much survives a delay of d
+years'.
 
-설계
-----
-  P0        고정 모델. 2010년 이전 전체로 한 번 학습한다. d 와 무관하므로
-            모든 지연의 공통 기준선이다. (P0 의 학습 라벨도 엄밀히는
-            2010년에 다 익지 않았지만, §34 와 1:1 로 대응시키기 위해
-            그대로 둔다 — 이 점은 결과 요약에 적는다.)
-  P1(d)     해마다 재학습, 재보정 없음, 지연 d.
-  P2(d)     해마다 재학습 + 창 내부 Platt 재보정, 지연 d.
+Design
+------
+  P0        the fixed model, fitted once on everything before 2010. It does
+            not depend on d and is the common baseline for every delay.
+            (Strictly, P0's training labels were not all mature in 2010
+            either, but it is left as it is to match §34 one for one - the
+            summary records this.)
+  P1(d)     refit each year, no recalibration, delay d.
+  P2(d)     refit each year plus Platt recalibration within the window, delay d.
 
-평가 분자를 모든 d 에서 같게 맞춘다. d 가 커지면 학습창이 MIN_FIT 에
-못 미쳐 건너뛰는 연도가 생긴다. 그대로 비교하면 분모가 달라져 ΔECE 가
-지연 효과인지 평가집합 효과인지 갈리지 않는다. 그래서 먼저 각 d 의 평가
-가능 연도를 구하고 교집합으로 제한한 뒤 모든 팔을 그 분자에서만 잰다.
-짝지은 부트스트랩이 유효해진다.
+The evaluated compounds are held the same across every d. A larger d leaves
+some years with a training window below MIN_FIT, which are skipped. Comparing
+those directly would change the denominator and confuse a delay effect with
+an evaluation-set effect. So the evaluable years of each d are found first,
+the intersection is taken, and every arm is measured on those compounds only.
+The paired bootstrap then becomes valid.
 
-정확성 검사. d=0 을 연도 제한 없이 한 번 더 돌려 §34 의 P1·P2·P0 ECE
-와 대조한다. 같은 절차이므로 차가 0 이어야 한다.
+A correctness check: d=0 is run once more without the year restriction and
+compared with the P1, P2 and P0 ECEs of §34. It is the same procedure, so the
+difference has to be 0.
 
-대조군은 두지 않는다. 교환가능 기준선과의 비교는 §34 가 d=0 에서 이미
-했고, 이 절의 질문은 d 에 따른 기울기라서 d=0 과의 짝지은 차로 답한다.
+There is no control arm. The comparison against an exchangeable baseline was
+made by §34 at d=0, and the question here is the slope in d, answered by the
+paired difference against d=0.
 
-쓰기
-----
-    python src/prequential_delay.py                # 지연 0,1,2,3,5
+Usage
+-----
+    python src/prequential_delay.py                # delays 0,1,2,3,5
     python src/prequential_delay.py --delays 0,2,5
-    python src/prequential_delay.py --quick        # 배관 점검 (지연 0,2)
+    python src/prequential_delay.py --quick        # a plumbing check (delays 0,2)
 """
 
 import argparse
@@ -74,9 +80,9 @@ DELTA = RES / "prequential_delay_delta.csv"
 SUMM = RES / "prequential_delay_summary.txt"
 CHECK = RES / "prequential_delay_check.csv"
 
-CALIB_FRAC = 0.25  # §34 와 같다
-N_BOOT = 2000  # §34 와 같다
-MIN_FIT = 100  # §34 와 같다
+CALIB_FRAC = 0.25  # as in §34
+N_BOOT = 2000  # as in §34
+MIN_FIT = 100  # as in §34
 DELAYS_DEFAULT = (0, 1, 2, 3, 5)
 
 _lines = []
@@ -88,7 +94,7 @@ def log(m=""):
 
 
 def logit(p):
-    # §34 와 같은 식이고 float64 로 올린다 (2026-10-20 정밀도 수정).
+    # the same expression as §34, promoted to float64 (the 2026-10-20 precision fix).
     p = np.clip(np.asarray(p, dtype=np.float64), S.EPS, 1 - S.EPS)
     return np.log(p / (1 - p))
 
@@ -102,7 +108,7 @@ def platt(p_cal, y_cal, p_te):
 
 
 def prequential(X, y, yr, years, recal, delay):
-    """연도별 확장창 예측. 학습창은 approval_year <= T - 1 - delay 다."""
+    """Expanding-window predictions by year. The window is approval_year <= T - 1 - delay."""
     ps, idxs, sizes = [], [], []
     for T in years:
         te = np.where(yr == T)[0]
@@ -131,7 +137,7 @@ def prequential(X, y, yr, years, recal, delay):
 
 
 def paired_delta(y, p_new, p_old, n_boot=N_BOOT, seed=S.SEED):
-    """같은 분자에서 ΔECE = 새 − 기존. 음수면 개선이다. §34 와 같은 절차."""
+    """dECE = new - old on the same compounds. Negative is an improvement. The procedure of §34."""
     r = np.random.default_rng(seed)
     y = np.asarray(y)
     n = len(y)
@@ -165,7 +171,7 @@ def metrics(y, p):
 
 
 def ref34():
-    """§34 의 P0·P1·P2 ECE. 정확성 검사의 기준이다."""
+    """The P0, P1 and P2 ECEs of §34 - the reference for the correctness check."""
     f = RES / "prequential_retraining.csv"
     if not f.exists():
         return {}
@@ -189,30 +195,30 @@ def run(name, fn, delays, ref):
 
     log("=" * 110)
     log(
-        "%s   2010년 이전 %d개 / 이후 %d개   검증 연도 %d개 (%d–%d)"
+        "%s   %d before 2010 / %d after   %d evaluation years (%d-%d)"
         % (name, len(pre), len(post), len(years_all), years_all[0], years_all[-1])
     )
     log("=" * 110)
 
-    # ---- 정확성 검사: d=0 이 §34 를 재현하는가 (연도 제한 없이)
+    # ---- correctness check: does d=0 reproduce §34 (without the year restriction)?
     p1f, i1f, szf = prequential(X, y, yr, years_all, False, 0)
     p2f, i2f, _ = prequential(X, y, yr, years_all, True, 0)
-    assert np.array_equal(i1f, i2f), "P1 과 P2 의 평가 분자가 다르다"
+    assert np.array_equal(i1f, i2f), "P1 and P2 evaluate different compounds"
     m0 = S.make_model().fit(X[pre], y[pre])
     p0f = m0.predict_proba(X[i1f])[:, 1]
     chk = [("P0", S.ece(y[i1f], p0f)), ("P1", S.ece(y[i1f], p1f)), ("P2", S.ece(y[i1f], p2f))]
-    log("  [정확성] d=0 이 §34 를 재현하는가")
+    log("  [correctness] does d=0 reproduce §34?")
     worst = 0.0
     for arm, v in chk:
         r0 = ref.get((name, arm))
         if r0 is None:
-            log("    %s  여기 %.6f   §34 값 없음" % (arm, v))
+            log("    %s  here %.6f   no §34 value" % (arm, v))
             continue
         worst = max(worst, abs(v - r0))
-        log("    %s  §34 %.6f  여기 %.6f  차 %.2e" % (arm, r0, v, abs(v - r0)))
-    log("    최대차 %.2e — %s" % (worst, "같다" if worst < 1e-12 else "**어긋났다**"))
+        log("    %s  §34 %.6f  here %.6f  difference %.2e" % (arm, r0, v, abs(v - r0)))
+    log("    largest difference %.2e - %s" % (worst, "same" if worst < 1e-12 else "**differs**"))
     log()
-    # 보고서가 이 수치를 산문에 적지 않도록 CSV 로 남긴다.
+    # written to CSV so the report does not have to put these numbers in prose.
     chk_rows = []
     for arm, v in chk:
         r0 = ref.get((name, arm))
@@ -226,26 +232,26 @@ def run(name, fn, delays, ref):
             )
         )
 
-    # ---- 각 지연의 평가 가능 연도, 그리고 교집합
+    # ---- the evaluable years of each delay, and their intersection
     year_sets, cache = {}, {}
     for d in delays:
         a1, j1, s1 = prequential(X, y, yr, years_all, False, d)
         a2, j2, _ = prequential(X, y, yr, years_all, True, d)
-        assert np.array_equal(j1, j2), "지연 %d 에서 평가 분자가 다르다" % d
+        assert np.array_equal(j1, j2), "the compounds evaluated differ at delay %d" % d
         cache[d] = (a1, a2, j1, s1)
         year_sets[d] = set(int(t) for t, _, _ in s1)
-        log("  지연 %d년 — 평가 가능 연도 %d개, 분자 %d개" % (d, len(s1), len(j1)))
+        log("  delay %d years - %d evaluable years, %d compounds" % (d, len(s1), len(j1)))
     common = sorted(set.intersection(*year_sets.values())) if year_sets else []
     log(
-        "  모든 지연에서 공통인 연도 %d개%s"
+        "  %d years common to every delay%s"
         % (len(common), (" (%d–%d)" % (common[0], common[-1])) if common else "")
     )
     if not common:
-        log("  **공통 연도가 없다 — 비교할 수 없다.**")
+        log("  **no year is common to every delay - no comparison is possible.**")
         return [], [], chk_rows
     log()
 
-    # ---- 공통 연도로 제한해 다시 잰다
+    # ---- measure again, restricted to the common years
     keep_mask = np.isin(yr, common)
     rows = []
     store = {}
@@ -257,22 +263,26 @@ def run(name, fn, delays, ref):
         q1, q2 = a1[sel], a2[sel]
         p0 = m0.predict_proba(X[idx])[:, 1]
         store[d] = (idx, ys, p0, q1, q2)
-        for arm, p in (("P0. 고정 모델", p0), ("P1. 해마다 재학습", q1), ("P2. 재학습+재보정", q2)):
+        for arm, p in (
+            ("P0. fixed model", p0),
+            ("P1. refit each year", q1),
+            ("P2. refit and recalibrate", q2),
+        ):
             rows.append(dict(dataset=name, delay=d, arm=arm, n_years=len(common), **metrics(ys, p)))
 
-    # 모든 지연에서 평가 분자가 같아야 짝지은 비교가 유효하다
+    # the paired comparison is valid only if every delay evaluates the same compounds
     base_idx = store[delays[0]][0]
     for d in delays[1:]:
         assert np.array_equal(store[d][0], base_idx), (
-            "지연 %d 의 평가 분자가 다르다 — 교집합 제한이 안 먹었다" % d
+            "the compounds evaluated at delay %d differ - the intersection did not take" % d
         )
 
     log(
-        "  공통 연도 기준 — 평가 분자 %d개 (양성률 %.4f)"
+        "  on the common years - %d compounds evaluated (positive rate %.4f)"
         % (len(base_idx), float(store[delays[0]][1].mean()))
     )
     log()
-    log("  %-6s %9s %9s %9s %11s %11s" % ("지연", "P0 ECE", "P1 ECE", "P2 ECE", "P1−P0", "P2−P0"))
+    log("  %-6s %9s %9s %9s %11s %11s" % ("delay", "P0 ECE", "P1 ECE", "P2 ECE", "P1−P0", "P2−P0"))
     log("  " + "-" * 62)
     deltas = []
     for d in delays:
@@ -283,13 +293,13 @@ def run(name, fn, delays, ref):
             "  %-6d %9.4f %9.4f %9.4f %11.4f %11.4f"
             % (d, S.ece(ys, p0), S.ece(ys, q1), S.ece(ys, q2), d1[0], d2[0])
         )
-        for arm, dd in (("P1. 해마다 재학습", d1), ("P2. 재학습+재보정", d2)):
+        for arm, dd in (("P1. refit each year", d1), ("P2. refit and recalibrate", d2)):
             deltas.append(
                 dict(
                     dataset=name,
                     delay=d,
                     arm=arm,
-                    vs="P0. 고정 모델",
+                    vs="P0. fixed model",
                     dece=dd[0],
                     lo=dd[1],
                     hi=dd[2],
@@ -298,23 +308,30 @@ def run(name, fn, delays, ref):
                 )
             )
     log()
-    log("  지연 0 대비 — 회복분이 얼마나 깎이는가 (양수면 나빠진 것)")
+    log("  against delay 0 - how much of the recovery is lost (positive is worse)")
     for d in delays[1:]:
-        for ai, arm in ((3, "P1. 해마다 재학습"), (4, "P2. 재학습+재보정")):
+        for ai, arm in ((3, "P1. refit each year"), (4, "P2. refit and recalibrate")):
             _, ys, _, _, _ = store[d]
             new = store[d][ai]
             old = store[delays[0]][ai]
             dd = paired_delta(ys, new, old)
             log(
-                "    지연 %d년  %-18s ΔECE %+.4f [%+.4f, %+.4f]  %s"
-                % (d, arm, dd[0], dd[1], dd[2], "유의" if dd[1] * dd[2] > 0 else "구간이 0 을 포함")
+                "    delay %d years  %-18s dECE %+.4f [%+.4f, %+.4f]  %s"
+                % (
+                    d,
+                    arm,
+                    dd[0],
+                    dd[1],
+                    dd[2],
+                    "significant" if dd[1] * dd[2] > 0 else "the interval includes 0",
+                )
             )
             deltas.append(
                 dict(
                     dataset=name,
                     delay=d,
                     arm=arm,
-                    vs="지연 %d년 같은 팔" % delays[0],
+                    vs="the same arm at a delay of %d years" % delays[0],
                     dece=dd[0],
                     lo=dd[1],
                     hi=dd[2],
@@ -338,12 +355,12 @@ def main():
     else:
         delays = DELAYS_DEFAULT
     delays = tuple(sorted(set(delays)))
-    assert delays[0] == 0, "지연 0 이 기준이므로 반드시 넣어야 한다"
+    assert delays[0] == 0, "delay 0 is the reference and has to be included"
 
     t0 = time.time()
-    log("라벨 지연 민감도 — 한계 25")
+    log("Label delay sensitivity - limitation 25")
     log(
-        "지연 %s년, 보정셋 비율 %.2f, 부트스트랩 %d회, 최소 학습창 %d, 시드 %d"
+        "delays %s years, calibration fraction %.2f, %d bootstrap draws, minimum window %d, seed %d"
         % (",".join(str(d) for d in delays), CALIB_FRAC, N_BOOT, MIN_FIT, S.SEED)
     )
     log()
@@ -358,17 +375,19 @@ def main():
     pd.DataFrame(deltas).to_csv(DELTA, index=False)
     pd.DataFrame(checks).to_csv(CHECK, index=False)
     log("=" * 110)
-    log("읽는 법")
+    log("how to read")
     log("=" * 110)
-    log("P2−P0 가 음수이고 구간이 0 을 제외하면 그 지연에서도 처방이 작동한다.")
-    log("지연 0 대비 ΔECE 가 양수로 커지면 지연이 회복분을 깎는 것이다.")
-    log("P0 은 지연과 무관한 공통 기준선이다 — 2010년 이전 전체로 한 번")
-    log("학습하며, 그 라벨도 엄밀히는 2010년에 다 익지 않았다. §34 와")
-    log("1:1 로 대응시키기 위해 그대로 두었고 이 점은 한계로 남는다.")
+    log(
+        "A negative P2-P0 whose interval excludes 0 means the prescription still works at that delay."
+    )
+    log("A dECE against delay 0 growing positive means the delay is eating the recovery.")
+    log("P0 is the common baseline and does not depend on the delay - it is fitted once")
+    log("on everything before 2010, and strictly its labels were not all mature in 2010")
+    log("either. It is left that way to match §34 one for one, and that stands as a limitation.")
     log()
-    log("소요 %.1f분" % ((time.time() - t0) / 60))
+    log("took %.1f min" % ((time.time() - t0) / 60))
     SUMM.write_text("\n".join(_lines), encoding="utf-8")
-    print("\n저장: %s\n      %s\n      %s\n      %s" % (OUT, DELTA, CHECK, SUMM))
+    print("\nsaved: %s\n      %s\n      %s\n      %s" % (OUT, DELTA, CHECK, SUMM))
 
 
 if __name__ == "__main__":

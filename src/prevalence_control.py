@@ -1,35 +1,41 @@
 """
-보정 붕괴의 유병률 교란 배제 + 신뢰구간
+Ruling prevalence out as the confounder behind the calibration collapse,
+with confidence intervals.
 
-문제 제기 (예상 심사 지적):
-  "시간분할에서 ECE가 나빠지는 것은 학습군과 검증군의 양성 비율이
-   다르기 때문 아닌가? 무작위 분할은 비율이 같으니 유리한 것 아닌가?"
+The objection to answer (the one a referee will raise):
+  "Does ECE worsen under the time split only because the positive rate of
+   the training set differs from the held-out set's? A random split keeps
+   them equal, so isn't it favoured?"
 
-검증 설계:
-  R1. 무작위 분할 (표준)              - 검증군 비율 = 전체 비율
-  R2. 무작위 분할 + 비율 맞춤          - 검증군 비율을 시간분할과 동일하게 재표집
-  R3. 무작위 분할 + 학습군까지 비율 맞춤 - 학습/검증 비율을 시간분할과 동일하게
-  T.  시간분할
+The design:
+  R1. random split (standard)       - held-out rate = the overall rate
+  R2. random split, rate matched    - the held-out set is resampled to the
+                                      time split's rate
+  R3. random split, both matched    - training and held-out rates both match
+                                      the time split
+  T.  time split
 
-  R3에서도 ECE가 낮게 유지되면, 보정 붕괴는 비율 차이가 아니라
-  시간에 따른 분포 이동 자체에서 기인함이 확인된다.
+  If ECE stays low even under R3, the calibration collapse comes from the
+  distribution shift over time rather than from the difference in rates.
 
-추가:
-  - ECE 배율의 부트스트랩 95% 신뢰구간
-  - 시간분할 ECE vs 무작위 ECE 분포의 위치 (순열 검정)
-    p 는 Phipson-Smyth 편향보정 추정량 (1+r)/(1+n) 이다. 단순 비율은
-    0 이 될 수 있지만 순열 p-value 는 0 이 될 수 없다.
+Also:
+  - a bootstrap 95% interval on the ECE ratio
+  - where the time-split ECE sits in the distribution of random-split ECEs
+    (a permutation test). The p is the Phipson-Smyth bias-corrected
+    estimator (1+r)/(1+n): the plain proportion can be 0, and a permutation
+    p-value cannot be.
     Phipson B, Smyth GK. Stat Appl Genet Mol Biol. 2010;9(1):Article39.
 
-사용법:
+Usage:
     python src/prevalence_control.py
 
-출력:
+Output:
     results/prevalence_control.csv
     results/prevalence_control_summary.txt
 """
 
 import os
+import sys
 import warnings
 from pathlib import Path
 
@@ -50,12 +56,12 @@ RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
 SEED, CUTOFF = 42, 2010
-N_REP = int(os.environ.get("N_REP", "200"))  # 무작위 분할 반복
-#   30회였을 때 순열 p 의 하한이 1/31 = 0.0323 이어서 여섯 개
-#   대조군의 p 가 전부 같은 값으로 찍혔다. 200회면 하한이
-#   1/201 = 0.0050 으로 내려가 FDR 보정에 여유가 생긴다.
-#   빠른 확인이 필요하면 N_REP=30 python src/prevalence_control.py
-N_BOOT = 2000  # 부트스트랩
+N_REP = int(os.environ.get("N_REP", "200"))  # random split repeats
+#   At 30 the permutation p had a floor of 1/31 = 0.0323, so all six
+#   controls printed the same p. At 200 the floor drops to
+#   1/201 = 0.0050, which leaves room in the FDR correction.
+#   For a quick check: N_REP=30 python src/prevalence_control.py
+N_BOOT = 2000  # bootstrap
 N_BINS = 10
 EPS = 1e-6
 
@@ -111,9 +117,9 @@ def ece(y, p, n_bins=N_BINS):
 
 
 def calib_slope(y, p):
-    # 2026-10-20: XGBoost 의 predict_proba 는 float32 다. 캐스팅하지
-    # 않으면 로짓과 로지스틱 적합이 단정밀도로 일어난다
-    # (src/diff_ladder.py 단계 10). float64 로 통일한다.
+    # 2026-10-20: XGBoost's predict_proba returns float32. Without a cast the
+    # logit and the logistic fit run in single precision (see step 10 of
+    # src/diff_ladder.py). Everything is promoted to float64.
     p = np.asarray(p, dtype=np.float64)
     lp = np.log(np.clip(p, EPS, 1 - EPS) / np.clip(1 - p, EPS, 1 - EPS))
     lr = LogisticRegression(penalty=None, solver="lbfgs", max_iter=1000)
@@ -122,14 +128,14 @@ def calib_slope(y, p):
 
 
 def subsample_to_rate(y, idx, target_rate, r):
-    """idx 중 일부를 골라 양성 비율을 target_rate에 맞춘다 (최대 크기 유지)."""
+    """Select from idx so the positive rate matches target_rate, keeping the set as large as possible."""
     pos = idx[y[idx] == 1]
     neg = idx[y[idx] == 0]
     if len(pos) == 0 or len(neg) == 0:
         return idx
-    # 양성 전부 사용 시 필요한 음성 수
+    # negatives needed if every positive is used
     n_neg_a = int(round(len(pos) * (1 - target_rate) / max(target_rate, EPS)))
-    # 음성 전부 사용 시 필요한 양성 수
+    # positives needed if every negative is used
     n_pos_b = int(round(len(neg) * target_rate / max(1 - target_rate, EPS)))
     if n_neg_a <= len(neg):
         sel = np.concatenate([pos, r.choice(neg, n_neg_a, replace=False)])
@@ -141,7 +147,7 @@ def subsample_to_rate(y, idx, target_rate, r):
 
 
 def boot_ci(func, *args, n=N_BOOT):
-    """부트스트랩 백분위 신뢰구간."""
+    """Bootstrap percentile confidence interval."""
     vals = []
     n_obs = len(args[0])
     for _ in range(n):
@@ -175,23 +181,23 @@ def run(name, path):
     log("=" * 70)
     log(f"{name}")
     log("=" * 70)
-    log(f"  학습군 n={tr.sum()}, 양성 {rate_tr:.1%}")
-    log(f"  검증군 n={n_test}, 양성 {rate_t:.1%}")
+    log(f"  train    n={tr.sum()}, positive {rate_tr:.1%}")
+    log(f"  held out n={n_test}, positive {rate_t:.1%}")
 
-    # ---------------------------------------------------- T. 시간분할
+    # ---------------------------------------------------- T. time split
     m = make_model().fit(X[tr], y[tr])
     p_t = m.predict_proba(X[te])[:, 1]
     yte = y[te]
     e_t, a_t, s_t = ece(yte, p_t), roc_auc_score(yte, p_t), calib_slope(yte, p_t)
     lo_e, hi_e = boot_ci(ece, yte, p_t)
 
-    log("\n[T] 시간분할")
+    log("\n[T] time split")
     log(f"    ECE {e_t:.4f} [95% CI {lo_e:.4f}-{hi_e:.4f}]")
-    log(f"    AUROC {a_t:.4f} | 보정기울기 {s_t:.4f}")
+    log(f"    AUROC {a_t:.4f} | calibration slope {s_t:.4f}")
 
     rows = [
         {
-            "setting": "T. 시간분할",
+            "setting": "T. time split",
             "n": n_test,
             "pos_rate": rate_t,
             "ECE": e_t,
@@ -205,9 +211,9 @@ def run(name, path):
 
     # ---------------------------------------------------- R1/R2/R3
     configs = [
-        ("R1. 무작위 (표준)", False, False),
-        ("R2. 무작위 + 검증군 비율맞춤", True, False),
-        ("R3. 무작위 + 학습·검증 비율맞춤", True, True),
+        ("R1. random (standard)", False, False),
+        ("R2. random + held-out rate matched", True, False),
+        ("R3. random + train and held-out rates matched", True, True),
     ]
 
     for tag, match_test, match_train in configs:
@@ -235,31 +241,37 @@ def run(name, path):
             B.append(brier_score_loss(y[ti], pp))
             N.append(len(ti))
             P.append(float(y[ti].mean()))
+            if (i + 1) % 5 == 0 or i + 1 == N_REP:
+                print(f"\r    {tag}  {i + 1}/{N_REP}", end="", file=sys.stderr, flush=True)
 
+        print("", file=sys.stderr)
         if not E:
-            log(f"\n[{tag}] 유효 반복 없음")
+            log(f"\n[{tag}] no valid repeats")
             continue
 
-        log(f"\n[{tag}]  ({len(E)}회 반복)")
-        log(f"    검증군 n={np.mean(N):.0f}, 양성 {np.mean(P):.1%}")
-        log(f"    ECE {np.mean(E):.4f} ± {np.std(E):.4f}  " f"(범위 {min(E):.4f}-{max(E):.4f})")
-        log(f"    AUROC {np.mean(A):.4f} | 보정기울기 {np.mean(S):.4f}")
-        log(f"    시간분할 대비 ECE 배율: {e_t/np.mean(E):.2f}배")
+        log(f"\n[{tag}]  ({len(E)} repeats)")
+        log(f"    held out n={np.mean(N):.0f}, positive {np.mean(P):.1%}")
+        log(f"    ECE {np.mean(E):.4f} ± {np.std(E):.4f}  " f"(range {min(E):.4f}-{max(E):.4f})")
+        log(
+            f"    AUROC {np.mean(A):.4f} ± {np.std(A):.4f} | "
+            f"calibration slope {np.mean(S):.4f} +- {np.std(S):.4f}"
+        )
+        log(f"    ECE ratio against the time split: {e_t/np.mean(E):.2f}")
 
-        # 순열 검정: 시간분할 ECE가 무작위 분포에서 얼마나 극단적인가
+        # permutation test: how extreme the time-split ECE is in the random distribution
         #
-        # 유한 번 추출한 순열에서 p 를 단순 비율로 내면 0 이 나올 수 있는데,
-        # 순열 p-value 는 0 이 될 수 없다. 초과 사례가 하나도 없다는 것은
-        # "p = 0" 이 아니라 "p < 1/(n+1)" 이라는 뜻이다. Phipson & Smyth
-        # (2010) 의 편향보정 추정량 (1+r)/(1+n) 을 논문 값으로 쓴다.
+        # With a finite number of permutations the plain proportion can come out 0,
+        # and a permutation p-value cannot be 0. No draw exceeding the observed value
+        # means "p < 1/(n+1)", not "p = 0". The bias-corrected estimator (1+r)/(1+n)
+        # of Phipson & Smyth (2010) is the value reported.
         n_ge = int((np.array(E) >= e_t).sum())
         n_rep_valid = len(E)
         p_raw = n_ge / n_rep_valid
         p_perm = (1 + n_ge) / (1 + n_rep_valid)
-        log(f"    무작위 ECE >= 시간분할 ECE : {n_ge}/{n_rep_valid}")
+        log(f"    random ECE >= time-split ECE : {n_ge}/{n_rep_valid}")
         log(
-            f"    p (Phipson-Smyth) = {p_perm:.4f}   (단순 비율 {p_raw:.4f})"
-            f"  {'*시간분할이 유의하게 나쁨*' if p_perm < 0.05 else ''}"
+            f"    p (Phipson-Smyth) = {p_perm:.4f}   (plain proportion {p_raw:.4f})"
+            f"  {'*the time split is significantly worse*' if p_perm < 0.05 else ''}"
         )
 
         rows.append(
@@ -270,8 +282,11 @@ def run(name, path):
                 "ECE": float(np.mean(E)),
                 "ECE_sd": float(np.std(E)),
                 "AUROC": float(np.mean(A)),
+                "AUROC_sd": float(np.std(A)),
                 "slope": float(np.mean(S)),
+                "slope_sd": float(np.std(S)),
                 "Brier": float(np.mean(B)),
+                "Brier_sd": float(np.std(B)),
                 "ece_ratio": e_t / float(np.mean(E)),
                 "n_rep_valid": n_rep_valid,
                 "n_ge_observed": n_ge,
@@ -283,20 +298,23 @@ def run(name, path):
     out = pd.DataFrame(rows)
     out.insert(0, "dataset", name)
 
-    # ---------------------------------------------------- 판정
-    log("\n[판정]")
+    # ---------------------------------------------------- verdict
+    log("\n[verdict]")
     r3 = out[out.setting.str.startswith("R3")]
     r1 = out[out.setting.str.startswith("R1")]
     if len(r3) and len(r1):
         log(
-            f"  비율을 완전히 맞춘 무작위 분할(R3)에서도 "
-            f"ECE {r3.iloc[0]['ECE']:.4f}로 낮게 유지됨"
+            f"  even under the fully matched random split (R3), ECE stays low at "
+            f"{r3.iloc[0]['ECE']:.4f}"
         )
-        log(f"  시간분할 ECE {e_t:.4f}는 그 {r3.iloc[0]['ece_ratio']:.2f}배")
+        log(f"  the time-split ECE of {e_t:.4f} is {r3.iloc[0]['ece_ratio']:.2f} times that")
         if r3.iloc[0]["p_perm"] < 0.05:
-            log("  => 보정 붕괴는 유병률 차이가 아니라 " "시간에 따른 분포 이동에서 기인함")
+            log(
+                "  => the calibration collapse comes from the distribution shift over time, "
+                "not from the difference in prevalence"
+            )
         else:
-            log("  => 유병률 교란을 배제할 수 없음 (재검토 필요)")
+            log("  => prevalence cannot be ruled out as a confounder (needs another look)")
     log()
     return out
 
@@ -304,34 +322,34 @@ def run(name, path):
 def main():
     res = []
     for nm, p in [
-        ("DILIrank (간독성)", PROC / "dilirank2_with_year.csv"),
-        ("DICTrank (심장독성)", PROC / "dictrank_processed.csv"),
+        ("DILIrank (hepatotoxicity)", PROC / "dilirank2_with_year.csv"),
+        ("DICTrank (cardiotoxicity)", PROC / "dictrank_processed.csv"),
     ]:
         if p.exists():
             res.append(run(nm, p))
 
     if not res:
-        log("데이터 파일 없음")
+        log("data file missing")
         return
 
     allr = pd.concat(res, ignore_index=True)
     allr.to_csv(RES / "prevalence_control.csv", index=False)
 
     log("=" * 70)
-    log("종합")
+    log("summary")
     log("=" * 70)
     for ds in allr["dataset"].unique():
         s = allr[allr.dataset == ds]
         t = s[s.setting.str.startswith("T")].iloc[0]
-        log(f"\n{ds}   시간분할 ECE = {t['ECE']:.4f}")
+        log(f"\n{ds}   time-split ECE = {t['ECE']:.4f}")
         for _, r in s[s.setting.str.startswith("R")].iterrows():
             log(
                 f"  {r['setting']:32s} ECE {r['ECE']:.4f} "
-                f"(배율 {r['ece_ratio']:.2f}, p={r['p_perm']:.4f})"
+                f"(ratio {r['ece_ratio']:.2f}, p={r['p_perm']:.4f})"
             )
 
     (RES / "prevalence_control_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'prevalence_control.csv'}")
+    log(f"\nsaved: {RES/'prevalence_control.csv'}")
     log(f"      {RES/'prevalence_control_summary.txt'}")
 
 

@@ -1,28 +1,30 @@
 # -*- coding: utf-8 -*-
-"""표가 저널 판면에 들어가는지 pdflatex 로 실측한다.
+"""Measure with pdflatex whether each table fits the journal's text block.
 
-왜 필요한가
------------
-sn-jnl 단일단의 판면은 A4(210x297mm) 에 본문 31pc x 194.25mm 다
-(sn-jnl.cls v3.1 의 geometry: paperwidth=210mm, paperheight=297mm,
-text={31pc,194.25mm}). 31pc = 372pt 다. 2026-10-24 에 처음에는 155x235mm /
-119mm 로 적힌 **구버전** cls 를 보고 339pt 로 잡았는데, 그 버전에는
-Numbered·NameDate 옵션도 없다. 원고가 쓰는 v3.1 계열(sn-mathphys-num,
-sn-vancouver-num, Numbered 가 있는 판)은 A4·31pc 다. 넘치면
-Overleaf 는 Overfull hbox 경고만 내고 조용히 글자를 여백 밖으로 밀어낸다.
+Why this is needed
+------------------
+The single column of sn-jnl is 31 pc x 194.25 mm on A4 (210x297 mm) - the
+geometry of sn-jnl.cls v3.1 is paperwidth=210mm, paperheight=297mm,
+text={31pc,194.25mm}, and 31 pc = 372 pt. On 2026-10-24 this was first set
+to 339 pt from an **older** cls written as 155x235mm / 119mm, a version that
+has neither the Numbered nor the NameDate option. The v3.1 line the
+manuscript uses (sn-mathphys-num, sn-vancouver-num, the one with Numbered)
+is A4 and 31 pc. When a table overflows, Overleaf prints only an Overfull
+hbox warning and silently pushes the type past the margin.
 
-그래서 표마다 tabular 의 **자연 폭**을 재고, make_tables.py 의 LAYOUT 이
-정한 글자 크기·방향에서 그 폭이 들어가는지 확인한다. 눈으로 PDF 를 보지
-않아도 되고, 표를 하나 고쳐 넓어지면 여기서 멈춘다.
+So the **natural width** of every tabular is measured and checked against the
+type size and orientation that LAYOUT in make_tables.py assigns. No PDF has
+to be inspected by eye, and a table that grows when edited stops the run here.
 
-재는 방법
---------
-표의 tabular 를 그대로 아주 넓은 종이의 \\sbox 에 담고 \\the\\wd 를 로그로
-뽑는다. 조판기가 실제로 계산한 폭이므로 글자폭 추정이 들어가지 않는다.
-p{} 열은 폭이 고정이라 자연 폭 계산에 그대로 들어간다.
+How it is measured
+------------------
+The tabular is placed as it stands into an \\sbox on very wide paper and
+\\the\\wd is written to the log. That is the width the typesetter actually
+computed, so no estimate of glyph widths enters. A p{} column has a fixed
+width and enters the natural width directly.
 
-실행
-----
+Run
+---
     python src/verify13.py
 """
 
@@ -37,23 +39,25 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAN = os.path.join(ROOT, "manuscript")
 SRC = os.path.join(ROOT, "src")
 
-MM = 2.84526  # 1mm 의 pt 값
-# 판면은 추정하지 않는다. 실제 클래스 파일로 빈 문서를 컴파일해
-# \the\textwidth·\the\textheight 를 찍어 얻은 값이다 (2026-10-25).
-#   본문  \documentclass[pdflatex,sn-mathphys-num,referee,lineno]{sn-jnl}
-#   보충  같은 클래스 + \geometry{landscape,a4paper,margin=20mm}
-# 전에는 보충 판면을 "297mm-40mm" 로 어림해 484pt 로 뒀는데, geometry 가
-# sn-jnl 의 top·headheight·footskip 을 그대로 두기 때문에 실제와 달랐고
-# 0.2pt 차이로 넘치는 표를 통과시켰다.
+MM = 2.84526  # the pt value of 1 mm
+# The text block is not estimated. These are the values printed by compiling
+# an empty document with the real class files and \the\textwidth and
+#   body  \documentclass[pdflatex,sn-mathphys-num,referee,lineno]{sn-jnl}
+#   supp  the same class + \geometry{landscape,a4paper,margin=20mm}
+# The supplement's block used to be approximated as "297mm-40mm" = 484 pt,
+# but geometry leaves sn-jnl's top, headheight and footskip alone, so the real
+# value differed and a table overflowing by 0.2 pt passed.
 TEXT_W = 372.0
 TEXT_H = 552.69
 SUPP_W = 714.16
 SUPP_H = 483.69
-# float 하나에는 캡션 위아래 간격(\abovecaptionskip 등)과 본문과의
-# 간격(\textfloatsep)이 더 붙고, 범례는 manyfoot 이 따로 조판한다.
-# 아래 minipage 모형은 그만큼을 세지 못하므로 높이 한계에서 미리 뺀다.
-# 20pt 로 두면 LaTeX 의 "Float too large" 경고와 판정이 일치한다
-# (2026-10-25 에 세 표로 맞춰 확인했다).
+# A float also carries the caption's spacing (\abovecaptionskip and the rest)
+# and its separation from the text (\textfloatsep), and the legend is set
+# separately by manyfoot. The minipage model below counts none of that, so it
+# is subtracted from the height limit in advance. At 20 pt the verdict agrees
+# with LaTeX's own "Float too large" warning (checked against three tables on 2026-10-25).
+# 2026-11-29: the manuscript uses the referee option, so it is double spaced.
+# The model measured at single spacing and passed tab:interval, which is 44 pt taller than the block.
 SAFETY = 20.0
 SIZES = ["normalsize", "small", "footnotesize", "scriptsize", "tiny"]
 
@@ -63,6 +67,8 @@ PRE = r"""\documentclass[10pt]{article}
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{array}
+\usepackage{setspace}
+\doublespacing
 \newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
 \providecommand{\botrule}{}
 \newsavebox{\snbox}
@@ -71,10 +77,11 @@ PRE = r"""\documentclass[10pt]{article}
 
 
 def floats(path):
-    """(라벨, 글자크기, 가로쓰기, 캡션, tabular, 범례) 목록.
+    """A list of (label, type size, upright, caption, tabular, legend).
 
-    높이까지 재려면 캡션과 범례도 있어야 한다. 표만 재면 2026-10-24 처럼
-    회전한 표의 캡션과 머리행이 판면 밖으로 잘려 나가는 것을 놓친다.
+    Measuring the height needs the caption and the legend as well. Measuring
+    the table alone misses what happened on 2026-10-24, where the caption and
+    header row of a rotated table were cut off outside the block.
     """
     if not os.path.exists(path):
         return []
@@ -103,7 +110,7 @@ def floats(path):
 
 
 def tables(path):
-    """(라벨, 글자크기, 가로쓰기, tabular 원문) 목록."""
+    """A list of (label, type size, upright, the tabular source)."""
     if not os.path.exists(path):
         return []
     t = io.open(path, encoding="utf-8").read()
@@ -122,7 +129,7 @@ def tables(path):
 
 
 def measure(items):
-    """라벨마다 {크기: 폭pt} 를 돌려준다."""
+    """Return {size: width in pt} for each label."""
     doc = [PRE]
     for lab, _, _, tab in items:
         for s in SIZES:
@@ -142,11 +149,11 @@ def measure(items):
             stderr=subprocess.STDOUT,
         )
     except OSError:
-        print("  건너뜀 — pdflatex 가 없다.")
+        print("  skipped - there is no pdflatex.")
         return None
     log = os.path.join(d, "w.log")
     if not os.path.exists(log):
-        print("  건너뜀 — pdflatex 가 로그를 남기지 않았다.")
+        print("  skipped - pdflatex left no log.")
         return None
     w = {}
     for m in re.finditer(
@@ -158,12 +165,12 @@ def measure(items):
 
 
 def measure_height(items):
-    """라벨마다 (캡션+표+범례) 의 전체 높이를 pt 로 돌려준다.
+    """Return the total height in pt of (caption + table + legend) for each label.
 
-    세로쓰기 표는 폭 TEXT_W 의 단에 들어가므로 높이가 TEXT_H 를 넘으면
-    안 되고, 가로로 돌린 표는 폭 TEXT_H 의 단에 들어가므로 높이가 TEXT_W
-    를 넘으면 안 된다. 넘치면 LaTeX 가 "Float too large" 를 내거나(세로)
-    아무 말 없이 잘라 버린다(가로).
+    An upright table sits in a column of width TEXT_W, so its height must not
+    exceed TEXT_H; a rotated one sits in a column of width TEXT_H, so its
+    height must not exceed TEXT_W. Overflowing makes LaTeX print "Float too
+    large" (upright) or silently crop it (rotated).
     """
     doc = [PRE]
     for lab, size, sideways, cap, tab, leg in items:
@@ -171,9 +178,11 @@ def measure_height(items):
         doc.append("\\begin{lrbox}{\\snbox}%")
         doc.append("\\begin{minipage}{%.2fpt}%%" % w)
         doc.append("\\textbf{Table~1}~%s\\par\\vskip 4pt" % cap)
-        doc.append("\\%s" % size)
+        # the caption and legend are set double spaced; the inside of the table is not
+        doc.append("{\\singlespacing\\%s" % size)
         doc.append(tab)
-        doc.append("\\par\\vskip 4pt\\footnotesize %s" % leg)
+        doc.append("}")
+        doc.append("\\par\\vskip 4pt{\\singlespacing\\footnotesize %s\\par}" % leg)
         doc.append("\\end{minipage}%")
         doc.append("\\end{lrbox}")
         doc.append("\\dimen0=\\ht\\snbox \\advance\\dimen0 by \\dp\\snbox")
@@ -203,28 +212,72 @@ def measure_height(items):
     return h
 
 
+def latex_warnings():
+    """Compile the real manuscript and read LaTeX's own "Float too large".
+
+    Why - the model above only imitates caption, table and legend with a
+    minipage and knows nothing of what the class does. On 2026-11-29 it
+    missed the double spacing of the referee option and passed a table 44 pt
+    taller than the block. The model stays for the width check and for a
+    quick warning; the final verdict is asked of LaTeX itself.
+    """
+    cls = os.path.join(MAN, "overleaf", "_class_files_if_needed")
+    out = []
+    for name in ("submission.tex", "additional_file_1.tex"):
+        src = os.path.join(MAN, name)
+        if not os.path.exists(src):
+            continue
+        d = tempfile.mkdtemp(prefix="snfloat")
+        env = dict(os.environ)
+        env["TEXINPUTS"] = "%s:%s:%s:" % (MAN, cls, os.path.join(ROOT, "figures"))
+        try:
+            subprocess.call(
+                ["pdflatex", "-interaction=nonstopmode", "-draftmode", src],
+                cwd=d,
+                env=env,
+                stdout=open(os.devnull, "w"),
+                stderr=subprocess.STDOUT,
+            )
+        except OSError:
+            return None
+        log = os.path.join(d, name.replace(".tex", ".log"))
+        if not os.path.exists(log):
+            return None
+        txt = io.open(log, encoding="utf-8", errors="replace").read()
+        for m in re.finditer(
+            r"Float too large for page by ([0-9.]+)pt" r" on input line (\d+)", txt
+        ):
+            out.append((name, int(m.group(2)), float(m.group(1))))
+    return out
+
+
 def main():
-    print("표 판면 검사 — 폭과 높이를 pdflatex 로 실측한다")
-    print("  본문  세로 A4, 판면 %.0f x %.0f pt (sn-jnl text={31pc,194.25mm})" % (TEXT_W, TEXT_H))
-    print("  보충  가로 A4, 판면 %.0f x %.0f pt (여백 20mm)" % (SUPP_W, SUPP_H))
+    print("Table fit check - width and height measured with pdflatex")
+    print(
+        "  body  A4 portrait, block %.0f x %.0f pt (sn-jnl text={31pc,194.25mm})" % (TEXT_W, TEXT_H)
+    )
+    print("  supp  A4 landscape, block %.0f x %.0f pt (20 mm margins)" % (SUPP_W, SUPP_H))
     print("")
     jobs = []
     for f, lim in (("tables_main.tex", (TEXT_W, TEXT_H)), ("tables_supp.tex", (SUPP_W, SUPP_H))):
         for it in floats(os.path.join(MAN, f)):
             jobs.append((f, it, lim))
     if not jobs:
-        print("건너뜀 — manuscript/ 에 표가 없다 (원고는 이 저장소에 없다).")
+        print("skipped - no tables in manuscript/ (the manuscript is not in this repository).")
         return 0
 
     items = [it for _, it, _ in jobs]
     w = measure([(a, b, c, e) for a, b, c, _d, e, _g in items])
     h = measure_height(items)
     if w is None or h is None:
-        print("건너뜀 — pdflatex 가 없다.")
+        print("skipped - there is no pdflatex.")
         return 0
 
     nbad = 0
-    print("%-18s %-6s %-12s %9s %9s %s" % ("표", "방향", "크기", "폭/한계", "높이/한계", "판정"))
+    print(
+        "%-18s %-6s %-12s %9s %9s %s"
+        % ("table", "orientation", "size", "width/limit", "height/limit", "verdict")
+    )
     for f, it, (W, H) in jobs:
         lab, size, sw, _c, _t, _l = it
         lw, lh = (H, W) if sw else (W, H)
@@ -232,21 +285,25 @@ def main():
         gw = w.get(lab, {}).get(size)
         gh = h.get(lab)
         if gw is None or gh is None:
-            print("%-18s %s" % (lab.replace("tab:", ""), "X 재지 못했다"))
+            print("%-18s %s" % (lab.replace("tab:", ""), "X could not be measured"))
             nbad += 1
             continue
-        over = []
+        # LaTeX crops the width silently, so it has to be caught here.
+        # The height is asked of LaTeX below - this model knows nothing of what the
+        # class does and raises false alarms over a few pt. It is left as a warning only.
+        over, warn = [], []
         if gw > lw + 0.5:
-            over.append("폭 %.0fpt 넘침" % (gw - lw))
+            over.append("width over by %.0fpt" % (gw - lw))
         if gh > lh + 0.5:
-            over.append("높이 %.0fpt 넘침" % (gh - lh))
+            warn.append("height %.0fpt (model estimate, warning)" % (gh - lh))
         if over:
             nbad += 1
+        over = over + warn
         print(
             "%-18s %-6s %-12s %4.0f/%4.0f %4.0f/%4.0f %s"
             % (
                 lab.replace("tab:", ""),
-                "가로" if sw else "세로",
+                "rotated" if sw else "upright",
                 size,
                 gw,
                 lw,
@@ -257,12 +314,32 @@ def main():
         )
 
     print("")
-    if nbad:
-        print("판면을 넘는 표 %d개. make_tables.py 의 LAYOUT·열 서식을 고치거나" % nbad)
-        print("행이 너무 많으면 표를 쪼개거나 추가파일(.csv)로 뺄 것.")
+    print("LaTeX's own verdict")
+    lw = latex_warnings()
+    if lw is None:
+        print("     skipped - no pdflatex or no class files.")
+    elif lw:
+        nbad += len(lw)
+        for name, line, over in lw:
+            print(
+                "     X %s: the float at line %d is %.0fpt larger than the block"
+                % (name, line, over)
+            )
     else:
-        print("표 %d개 전부 판면에 들어간다 (폭·높이 모두)." % len(jobs))
-    print("실패 %d건" % nbad)
+        print("     neither document has a float larger than the block")
+
+    print("")
+    if nbad:
+        print(
+            "%d tables overflow the block. Fix LAYOUT or the column formats in make_tables.py,"
+            % nbad
+        )
+        print(
+            "or split the table, or move it to an additional file (.csv), if it has too many rows."
+        )
+    else:
+        print("All %d tables fit the block, in width and in height." % len(jobs))
+    print("%d failures" % nbad)
     return 1 if nbad else 0
 
 

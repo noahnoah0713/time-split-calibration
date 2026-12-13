@@ -1,4 +1,4 @@
-데이터셋,화합물,현재배정,스크립트제안,근거_ApplNo,종류,제품명,성분표기,최초승인일,연도,신청자,전체매칭수,NDA최소연도,전체최소연도
+dataset,compound,assigned_year,suggested_year,evidence_appl_no,appl_type,product,ingredient,first_approval_date,year,applicant,n_matches,nda_min_year,all_min_year
 DILIrank,Riboflavin 5'-phosphate,2016,1947,006071,NDA,BEROCCA PN,RIBOFLAVIN 5'-PHOSPHATE SODIUM,1947-07-28,1947,ROCHE,12,1947,1947
 DILIrank,Riboflavin 5'-phosphate,2016,1947,008809,NDA,M.V.I.-12 ADULT,RIBOFLAVIN 5'-PHOSPHATE SODIUM,1953-02-20,1953,HOSPIRA,12,1947,1947
 DILIrank,Riboflavin 5'-phosphate,2016,1947,018440,NDA,M.V.C. 9+3,RIBOFLAVIN 5'-PHOSPHATE SODIUM,1981-11-06,1981,ABRAXIS PHARM,12,1947,1947

@@ -1,15 +1,17 @@
 """
-DILIrank 2.0 화합물명 -> PubChem SMILES 조회
+DILIrank 2.0 compound names -> SMILES from PubChem.
 
-사용법:
+Usage:
     python src/fetch_smiles.py
 
-입력:  data/processed/dilirank2_normalized.csv
-출력:  data/processed/dilirank2_with_smiles.csv
-       data/processed/smiles_cache.json   (중간 저장 - 중단돼도 이어서 실행 가능)
-       data/processed/smiles_failed.csv   (조회 실패 목록 - 수작업 확인용)
+Input:   data/processed/dilirank2_normalized.csv
+Outputs: data/processed/dilirank2_with_smiles.csv
+         data/processed/smiles_cache.json   (written as it goes, so an
+                                            interrupted run can resume)
+         data/processed/smiles_failed.csv   (the lookups that failed, for
+                                            checking by hand)
 
-중단됐다가 다시 실행하면 캐시에 있는 것은 건너뛰고 이어서 진행합니다.
+A second run skips whatever is already in the cache and carries on from there.
 """
 
 import json
@@ -19,7 +21,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-# ---------------------------------------------------------------- 경로 설정
+# ---------------------------------------------------------------- paths
 ROOT = Path(__file__).resolve().parents[1]  # ~/research/dilirank
 PROC = ROOT / "data" / "processed"
 
@@ -28,9 +30,9 @@ OUT_CSV = PROC / "dilirank2_with_smiles.csv"
 CACHE = PROC / "smiles_cache.json"
 FAILED = PROC / "smiles_failed.csv"
 
-# ---------------------------------------------------------------- 설정
+# ---------------------------------------------------------------- settings
 BASE = "https://pubchem.ncbi.nlm.nih.gov/rest/pug"
-SLEEP = 0.25  # PubChem 권장: 초당 5회 이하
+SLEEP = 0.25  # PubChem asks for no more than five requests a second
 TIMEOUT = 20
 RETRY = 2
 
@@ -46,7 +48,7 @@ def save_cache(cache: dict) -> None:
 
 
 def query_pubchem(name: str) -> dict | None:
-    """화합물명으로 PubChem 조회. 성공 시 dict, 실패 시 None."""
+    """Look a compound name up in PubChem. A dict on success, None on failure."""
     url = (
         f"{BASE}/compound/name/{requests.utils.quote(name)}/property/"
         f"CanonicalSMILES,IsomericSMILES,MolecularFormula,MolecularWeight,"
@@ -65,8 +67,8 @@ def query_pubchem(name: str) -> dict | None:
                     "inchikey": props.get("InChIKey"),
                 }
             if r.status_code == 404:
-                return None  # 이름을 못 찾음 - 재시도 무의미
-            time.sleep(1.0)  # 503 등 일시 오류
+                return None  # the name is not there, so a retry gains nothing
+            time.sleep(1.0)  # a transient error such as a 503
         except requests.RequestException:
             time.sleep(1.0)
     return None
@@ -79,10 +81,10 @@ def main() -> None:
     cache = load_cache()
     todo = [n for n in dict.fromkeys(names) if n not in cache]
 
-    print(f"전체 고유 화합물: {len(set(names))}개")
-    print(f"캐시에 있음:     {len(cache)}개")
-    print(f"조회할 대상:     {len(todo)}개")
-    print(f"예상 소요:       약 {len(todo) * SLEEP / 60:.0f}분\n")
+    print(f"unique compounds:  {len(set(names))}")
+    print(f"already cached:   {len(cache)}")
+    print(f"to look up:       {len(todo)}")
+    print(f"about {len(todo) * SLEEP / 60:.0f} minutes\n")
 
     for i, name in enumerate(todo, 1):
         cache[name] = query_pubchem(name)
@@ -90,12 +92,12 @@ def main() -> None:
 
         if i % 25 == 0 or i == len(todo):
             hit = sum(1 for v in cache.values() if v)
-            print(f"  [{i}/{len(todo)}] 진행 중 · 누적 성공 {hit}건")
+            print(f"  [{i}/{len(todo)}] {hit} found so far")
             save_cache(cache)
 
     save_cache(cache)
 
-    # ------------------------------------------------------ 결과 병합
+    # ------------------------------------------------------ merge the results
     fields = ["pubchem_cid", "smiles_raw", "formula", "mw", "inchikey"]
     for f in fields:
         df[f] = [(cache.get(n) or {}).get(f) for n in names]
@@ -105,16 +107,16 @@ def main() -> None:
     ok = df["smiles_raw"].notna().sum()
     ng = len(df) - ok
     print(f"\n{'='*50}")
-    print(f"성공: {ok}/{len(df)}  ({ok/len(df):.1%})")
-    print(f"실패: {ng}건")
-    print(f"저장: {OUT_CSV}")
+    print(f"found:  {ok}/{len(df)}  ({ok/len(df):.1%})")
+    print(f"failed: {ng}")
+    print(f"saved:  {OUT_CSV}")
 
     if ng:
         cols = ["LTKBID", "CompoundName", "label", "Comment"]
         cols = [c for c in cols if c in df.columns]
         df.loc[df["smiles_raw"].isna(), cols].to_csv(FAILED, index=False)
-        print(f"실패 목록: {FAILED}")
-        print("\n실패한 이름 예시:")
+        print(f"failures written to: {FAILED}")
+        print("\nexamples of names that failed:")
         for n in df.loc[df["smiles_raw"].isna(), "CompoundName"].head(15):
             print("   -", n)
 

@@ -1,10 +1,10 @@
 """
-구조 필터 적용: 표준화 후 탄소가 없는 화합물 제외
+Apply the structure filter: drop compounds with no carbon after standardisation.
 
-왜 필요한가:
-    표준화 함수는 '탄소를 포함한 가장 큰 조각'을 남긴다. 그런데 탄소를
-    포함한 조각이 아예 없으면 그냥 가장 큰 조각을 가져간다. 무기물·
-    금속착물·방사성 진단제에서 이 분기가 타고, 그 결과 다음이 나온다.
+Why this is needed:
+    The standardiser keeps the largest fragment that contains carbon. Where no
+    fragment contains any, it simply keeps the largest one. Inorganics, metal
+    complexes and radiodiagnostics take that branch, which produces:
 
         Ferumoxytol          -> [O-2]
         Arsenic trioxide     -> [O-2]
@@ -12,29 +12,29 @@
         Cisplatin            -> [Cl][Pt][Cl]
         Sterile water        -> O
 
-    Morgan 지문은 원자 환경의 해시다. 위 구조들에 대해 정의는 되지만
-    의미가 없다. 이런 화합물을 QSAR 적용 범위에서 제외하는 것은 표준
-    관행이다.
+    A Morgan fingerprint is a hash of atom environments. It is defined for
+    these structures but means nothing. Removing such compounds from the
+    applicability domain of a QSAR model is standard practice.
 
-무엇을 하는가:
-    처리된 CSV 두 개에서 '표준화 후 탄소 원자가 하나도 없는' 행을
-    제거한다. 원본은 *_prefilter.csv 로 한 번만 백업한다.
+What it does:
+    Removes every row of the two processed CSVs whose standardised structure
+    holds no carbon atom. The originals are backed up once as *_prefilter.csv.
 
-    탄소가 있으면 작아도 남긴다. 하이드록시우레아(76), DMSO(78),
-    에탄올(46) 등은 지문이 빈약할 뿐 구조는 옳다. 크기로 자르면
-    실제 독성 약물을 근거 없이 버리게 된다.
+    A small molecule with carbon is kept: hydroxyurea (76), DMSO (78) and
+    ethanol (46) have thin fingerprints but correct structures. Cutting by
+    size would throw away real toxic drugs for no reason.
 
-    이미 적용된 파일에 다시 돌려도 안전하다 (제거할 행이 0건).
+    Re-running on already filtered files is safe; nothing is removed.
 
-주의:
-    map_approval_year.py 나 dictrank_pipeline.py 를 다시 돌리면 처리
-    CSV가 새로 만들어지므로, 그 뒤에는 이 스크립트를 다시 돌려야 한다.
+Note:
+    Re-running map_approval_year.py or dictrank_pipeline.py rebuilds the
+    processed CSVs, so this script has to be run again after either of them.
 
-사용법:
+Usage:
     python src/apply_structure_filter.py
 
-출력:
-    data/processed/*_prefilter.csv   (최초 1회 백업)
+Output:
+    data/processed/*_prefilter.csv   (backed up once)
     results/structure_filter_log.txt
 """
 
@@ -62,7 +62,7 @@ def log(m=""):
 
 
 def has_carbon(smi):
-    """표준화된 SMILES에 탄소 원자가 있는가."""
+    """Does the standardised SMILES hold a carbon atom?"""
     if not isinstance(smi, str) or not smi:
         return False
     m = Chem.MolFromSmiles(smi)
@@ -72,14 +72,14 @@ def has_carbon(smi):
 
 
 def main():
-    log("구조 필터: 표준화 후 탄소가 없는 화합물 제외")
+    log("structure filter: dropping compounds with no carbon after standardisation")
     log("=" * 70)
 
     total_removed = 0
     for name, fn in TARGETS:
         path = PROC / fn
         if not path.exists():
-            log(f"{name}: {fn} 없음 - 건너뜀")
+            log(f"{name}: {fn} missing - skipped")
             continue
 
         backup = PROC / fn.replace(".csv", "_prefilter.csv")
@@ -87,9 +87,9 @@ def main():
 
         if not backup.exists():
             df.to_csv(backup, index=False)
-            log(f"{name}: 원본 백업 -> {backup.name}")
+            log(f"{name}: original backed up -> {backup.name}")
         else:
-            log(f"{name}: 백업이 이미 있음 ({backup.name}) - 덮어쓰지 않음")
+            log(f"{name}: a backup already exists ({backup.name}) - not overwritten")
 
         before = len(df)
         keep = df["smiles"].apply(has_carbon)
@@ -97,7 +97,7 @@ def main():
         df2 = df[keep].reset_index(drop=True)
 
         log("")
-        log(f"{name}   {before} -> {len(df2)}   (제거 {len(removed)}건)")
+        log(f"{name}   {before} -> {len(df2)}   ({len(removed)} removed)")
 
         if len(removed):
             cols = [
@@ -106,11 +106,11 @@ def main():
             r = removed[cols].copy()
             if "approval_year" in r.columns:
                 r["group"] = [
-                    "검증군" if pd.notna(v) and v >= CUTOFF else "학습군"
+                    "held-out" if pd.notna(v) and v >= CUTOFF else "train"
                     for v in r["approval_year"]
                 ]
-                n_ho = int((r["group"] == "검증군").sum())
-                log(f"  학습군 {len(r)-n_ho}건, 검증군 {n_ho}건")
+                n_ho = int((r["group"] == "held-out").sum())
+                log(f"  train {len(r)-n_ho}, held-out {n_ho}")
             log(r.to_string(index=False))
 
         df2.to_csv(path, index=False)
@@ -118,13 +118,13 @@ def main():
         log("")
 
     log("=" * 70)
-    log(f"총 {total_removed}건 제거")
+    log(f"{total_removed} removed in total")
     log("")
-    log("되돌리려면 *_prefilter.csv 를 원래 이름으로 복사하면 된다.")
-    log("이 필터를 적용한 뒤에는 모든 하류 분석을 다시 돌려야 한다.")
+    log("To undo this, copy *_prefilter.csv back over the original names.")
+    log("Every downstream analysis has to be re-run once this filter is applied.")
 
     (RES / "structure_filter_log.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'structure_filter_log.txt'}")
+    log(f"\nsaved: {RES/'structure_filter_log.txt'}")
 
 
 if __name__ == "__main__":

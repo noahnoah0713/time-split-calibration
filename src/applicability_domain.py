@@ -1,58 +1,61 @@
-"""적용범위(applicability domain) — 미설명분이 '낯선 분자' 에 몰려 있는가.
+"""Applicability domain - is the unexplained part concentrated in unfamiliar molecules?
 
-왜 필요한가 (Major 3 의 잔여분)
--------------------------------
-§16·§18·§19 가 유병률·크기·개념 이동으로 ECE 초과분의 상당 부분을 설명했다.
-남은 질문은 어디에 몰려 있는가 다. 심사자가 반드시 제안할 가설이 하나
-있다 — "2010년 이후 분자가 학습군과 화학적으로 낯설어서 그런 것 아닌가."
-맞다면 처방이 생긴다: 낯선 분자에는 예측을 내지 않는다(AD 필터).
+Why this is needed (what remains of Major 3)
+--------------------------------------------
+§16, §18 and §19 explained much of the excess ECE through prevalence, size
+and concept shift. The remaining question is where it is concentrated. One
+hypothesis a referee is bound to propose: perhaps the molecules approved
+from 2010 are chemically unfamiliar to the training set. If so there is a
+prescription - do not predict for unfamiliar molecules (an AD filter).
 
-§14 가 이미 최근접 Tanimoto 로 층화한 ECE 를 냈다. 그런데 그 표는 결론에
-쓸 수 없다. 두 가지 때문이다.
+§14 already reported ECE stratified by nearest-neighbour Tanimoto. That
+table cannot carry a conclusion, for two reasons.
 
-  (1) 구간별 무작위 대조군이 없다 (§14 요약문이 자진 신고한 그대로).
-  (2) 구간마다 양성률이 다르다. DILIrank 에서 35.9% / 17.4% / 24.1% 다.
-      §19 는 ECE 가 학습·검증 유병률 격차의 함수임을 보였으므로, 구간 간
-      ECE 차이는 대부분 유병률 교란일 수 있다.
+  (1) There is no per-band random control (as the §14 summary admits).
+  (2) The positive rate differs by band - 35.9% / 17.4% / 24.1% in
+      DILIrank. §19 showed ECE is a function of the gap between training
+      and held-out prevalence, so most of the difference between bands may
+      be prevalence confounding.
 
-그래서 여기서는 구간마다 크기와 양성률을 맞춘 무작위 대조군을 붙인다.
-그래야 "이 구간이 원래 어려운 구간" 과 "시간분할이 이 구간을 망쳤다" 가
-갈린다. §16 사다리를 구간 단위로 적용하는 셈이다.
+So a random control matched on size and positive rate is attached to each
+band. Only then does 'this band is intrinsically hard' separate from 'the
+time split ruined this band'. It applies the ladder of §16 band by band.
 
-설계
-----
-  층화 1 : 학습군 최근접 Tanimoto 3분위 (하/중/상)
-  층화 2 : Bemis-Murcko 스캐폴드가 학습군에 있었는가 / 처음 보는가
-           — 이건 지금까지 어디에서도 계산하지 않았다.
-
-  각 층에서:
-    관측    = 시간분할 모델(pre-2010 학습)의 그 층 ECE
-    대조군  = 무작위 분할로 같은 크기·같은 양성률 검증군을 뽑아 평가,
-              R회 반복 → ECE 배율과 Phipson-Smyth p
-
-  표본부족 기준은 n < 40 또는 소수 클래스 < 10 이다 (§17.2 와 같은 기준).
-
-추가 — AD 필터의 실제 값어치
----------------------------
-"가장 낯선 x% 에는 예측하지 않는다" 를 x = 0~50% 로 돌려 보고, 남은 분자의
-ECE·AUROC 와 적용률(coverage)을 함께 적는다. 같은 수를 무작위로 버리는
-대조군을 나란히 둔다. 둘이 같으면 AD 필터는 '어려운 분자를 골라낸 것' 이
-아니라 '그냥 표본을 줄인 것' 이다. 이 부분은 재적합이 없다.
-
-예상
-----
-§14 의 원 수치는 상위 50% 유사도 쪽이 더 나빴다(0.4700 대 0.4227).
-그래서 음성 결과가 나올 가능성이 높다. 음성이어도 쓸모가 있다 — 심사자가
-제안할 AD 가설을 대조군 있는 설계로 닫고, §19 의 유병률 교란이 §14 표를
-어떻게 왜곡했는지 보여 준다.
-
-사용법
+Design
 ------
-    python src/applicability_domain.py              # 대조군 30회
-    python src/applicability_domain.py --reps 5     # 짧게 점검
+  stratification 1 : thirds of the nearest-neighbour Tanimoto to the training set
+  stratification 2 : was the Bemis-Murcko scaffold seen in the training set,
+                     or is it new - never computed anywhere until now.
 
-출력
-----
+  In each stratum:
+    observed = the ECE of the time-split model (trained pre-2010) on that stratum
+    control  = random splits drawing a held-out set of the same size and
+               positive rate, R repeats -> an ECE ratio and a Phipson-Smyth p
+
+  The underpowered rule is n < 40 or a minority class below 10 (as in §17.2).
+
+Also - what an AD filter is actually worth
+------------------------------------------
+'Do not predict for the least familiar x%' is run for x = 0 to 50%, with the
+ECE, AUROC and coverage of what remains. A control that discards the same
+number at random sits beside it. If the two agree, the AD filter did not
+pick out the hard molecules; it simply reduced the sample. Nothing is
+refitted in this part.
+
+Expectation
+-----------
+The raw numbers of §14 were worse in the upper half of similarity (0.4700
+against 0.4227), so a negative result is likely. A negative result is still
+worth having - it closes the AD hypothesis with a controlled design and
+shows how the prevalence confounding of §19 distorted the §14 table.
+
+Usage
+-----
+    python src/applicability_domain.py              # 30 control repeats
+    python src/applicability_domain.py --reps 5     # a quick check
+
+Output
+------
     results/applicability_domain.csv
     results/applicability_domain_filter.csv
     results/applicability_domain_summary.txt
@@ -82,19 +85,20 @@ RES = os.path.join(ROOT, "results")
 os.makedirs(RES, exist_ok=True)
 log = S.Log()
 
-MIN_N, MIN_MINOR = 40, 10  # §17.2 와 같은 표본부족 기준
+MIN_N, MIN_MINOR = 40, 10  # the underpowered rule of §17.2
 DROPS = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
-N_BOOT = 2000  # 배율 신뢰구간용 (재적합 없음)
+N_BOOT = 2000  # for the interval on the ratio (no refitting)
 
 
 def boot_ratio(y, p, ctrl, n_boot=N_BOOT, seed=S.SEED):
-    """층 내부 재표집으로 ECE 배율의 95% 구간.
+    """A 95% interval on the ECE ratio by resampling within the stratum.
 
-    대조군 평균은 고정하고 관측 쪽만 재표집한다. 즉 이 구간은
-    검증군 표본오차만 담고 대조군 재표집 변동은 담지 않는다 —
-    따라서 실제보다 좁다. 본문에 그대로 적어야 한다.
+    The control mean is held fixed and only the observed side is resampled,
+    so this interval carries the held-out sampling error alone and not the
+    variation of the control resampling - it is therefore narrower than the
+    truth. State that as it is in the text.
     """
-    boot_ratio.auroc = None  # 이전 층 값이 남지 않게 먼저 비운다
+    boot_ratio.auroc = None  # cleared first, so no value from the previous stratum survives
     if ctrl != ctrl or ctrl == 0:
         return float("nan"), float("nan"), None
     r = np.random.default_rng(seed)
@@ -111,7 +115,7 @@ def boot_ratio(y, p, ctrl, n_boot=N_BOOT, seed=S.SEED):
     if not v:
         return float("nan"), float("nan"), None
     a = np.sort(np.array(v))
-    boot_ratio.auroc = np.array(au)  # 같은 재표집의 AUROC 분포
+    boot_ratio.auroc = np.array(au)  # the AUROC distribution of the same resample
     return float(np.percentile(a, 2.5)), float(np.percentile(a, 97.5)), a
 
 
@@ -136,7 +140,7 @@ def metrics(y, p):
 
 
 def nn_similarity(smiles_tr, smiles_te):
-    """§14(calibration_confounders.py)와 같은 구현 — 값 일치를 유지한다."""
+    """The implementation of §14 (calibration_confounders.py), kept identical so the values match."""
 
     def fp(s):
         return AllChem.GetMorganFingerprintAsBitVect(Chem.MolFromSmiles(s), 2, 2048)
@@ -167,7 +171,7 @@ def run(name, fn, reps):
     tr_m, te_m = S.temporal_masks(df)
     pre, post = np.where(tr_m)[0], np.where(te_m)[0]
 
-    # 시간분할 모델 1회 적합 — 모든 층이 이 예측을 공유한다
+    # the time-split model is fitted once - every stratum shares these predictions
     m = S.make_model().fit(X[pre], y[pre])
     p_post = m.predict_proba(X[post])[:, 1]
     y_post = y[post]
@@ -177,38 +181,38 @@ def run(name, fn, reps):
     seen = np.array([scaffold_of(s) in sc_tr for s in smi[post]])
 
     log("=" * 108)
-    log("%s   학습 pre-2010 %d개 / 검증 post-2010 %d개" % (name, len(pre), len(post)))
-    log("  최근접 Tanimoto 중앙값 %.4f 평균 %.4f" % (np.median(sim), sim.mean()))
+    log("%s   train pre-2010 %d / held out post-2010 %d" % (name, len(pre), len(post)))
+    log("  nearest-neighbour Tanimoto: median %.4f mean %.4f" % (np.median(sim), sim.mean()))
     log(
-        "  스캐폴드가 학습군에 있던 분자 %d개 (%.1f%%) / 처음 보는 분자 %d개 (%.1f%%)"
+        "  %d molecules (%.1f%%) whose scaffold was in the training set / %d (%.1f%%) new"
         % (int(seen.sum()), 100.0 * seen.mean(), int((~seen).sum()), 100.0 * (~seen).mean())
     )
-    log("  전체 ECE %.4f (§8 값)" % S.ece(y_post, p_post))
+    log("  overall ECE %.4f (the §8 value)" % S.ece(y_post, p_post))
     log("=" * 108)
 
-    # 3분위 경계
+    # the tertile boundaries
     q1, q2 = np.quantile(sim, [1.0 / 3, 2.0 / 3])
     strata = [
-        ("Tanimoto 하위 1/3", sim <= q1),
-        ("Tanimoto 중위 1/3", (sim > q1) & (sim <= q2)),
-        ("Tanimoto 상위 1/3", sim > q2),
-        ("스캐폴드 기존", seen),
-        ("스캐폴드 신규", ~seen),
+        ("Tanimoto low third", sim <= q1),
+        ("Tanimoto middle third", (sim > q1) & (sim <= q2)),
+        ("Tanimoto high third", sim > q2),
+        ("scaffold seen", seen),
+        ("scaffold new", ~seen),
     ]
 
     log(
         "%-20s %6s %8s %8s %8s %8s %9s %8s %-14s %8s %9s"
         % (
-            "층",
+            "stratum",
             "n",
-            "양성률",
+            "pos rate",
             "AUROC",
             "ECE",
-            "평균잔차",
-            "대조ECE",
-            "배율",
-            "배율 95%CI",
-            "유효반복",
+            "mean resid",
+            "ctrl ECE",
+            "ratio",
+            "ratio 95%CI",
+            "valid repeats",
             "p",
         )
     )
@@ -219,7 +223,7 @@ def run(name, fn, reps):
         ys, ps = y_post[idx], p_post[idx]
         if not enough(ys):
             log(
-                "%-20s %6d  표본부족 (소수클래스 %d) — 계산하지 않음"
+                "%-20s %6d  underpowered (minority class %d) - not computed"
                 % (tag, len(ys), int(min((ys == 1).sum(), (ys == 0).sum())))
             )
             rows.append(
@@ -235,7 +239,7 @@ def run(name, fn, reps):
         obs = metrics(ys, ps)
         n_s, r_s = len(ys), float(ys.mean())
 
-        # 크기·양성률 맞춤 무작위 대조군
+        # a random control matched on size and positive rate
         E = []
         for i in range(reps):
             r = np.random.default_rng(S.SEED + 30000 + i)
@@ -292,7 +296,7 @@ def run(name, fn, reps):
                 **obs,
             }
         )
-    lo_d, hi_d = boot.get("Tanimoto 하위 1/3"), boot.get("Tanimoto 상위 1/3")
+    lo_d, hi_d = boot.get("Tanimoto low third"), boot.get("Tanimoto high third")
     grad = (np.nan, np.nan, np.nan)
     if lo_d is not None and hi_d is not None:
         k = min(len(lo_d), len(hi_d))
@@ -302,22 +306,22 @@ def run(name, fn, reps):
         grad = (float(np.mean(d)), float(np.percentile(d, 2.5)), float(np.percentile(d, 97.5)))
         _incl0 = grad[1] <= 0.0 <= grad[2]
         log("")
-        log("  유사도 기울기 — 보정과 판별이 같이 움직이는가")
-        log("    [보정] 하위 1/3 배율 − 상위 1/3 배율")
+        log("  similarity slope - do calibration and discrimination move together?")
+        log("    [calibration] lowest-third ratio minus highest-third ratio")
         log(
-            "      평균 %+.2f  95%% CI [%+.2f, %+.2f]  → %s"
+            "      mean %+.2f  95%% CI [%+.2f, %+.2f]  -> %s"
             % (
                 grad[0],
                 grad[1],
                 grad[2],
                 (
-                    "0 을 포함한다 — 기울기를 주장할 수 없다"
+                    "includes 0 - no slope can be claimed"
                     if _incl0
-                    else "0 을 포함하지 않는다 — 기울기가 있다"
+                    else "excludes 0 - there is a slope"
                 ),
             )
         )
-        la, ha = bootA.get("Tanimoto 하위 1/3"), bootA.get("Tanimoto 상위 1/3")
+        la, ha = bootA.get("Tanimoto low third"), bootA.get("Tanimoto high third")
         if la is not None and ha is not None:
             k2 = min(len(la), len(ha))
             r2 = np.random.default_rng(S.SEED + 888)
@@ -329,34 +333,36 @@ def run(name, fn, reps):
                 float(np.percentile(da, 97.5)),
             )
             _ai = agrad[1] <= 0.0 <= agrad[2]
-            log("    [판별] 상위 1/3 AUROC − 하위 1/3 AUROC")
+            log("    [discrimination] highest-third AUROC minus lowest-third AUROC")
             log(
-                "      평균 %+.4f  95%% CI [%+.4f, %+.4f]  → %s"
+                "      mean %+.4f  95%% CI [%+.4f, %+.4f]  -> %s"
                 % (
                     agrad[0],
                     agrad[1],
                     agrad[2],
-                    "0 을 포함한다" if _ai else "0 을 포함하지 않는다 — 차이가 있다",
+                    "includes 0" if _ai else "excludes 0 - there is a difference",
                 )
             )
-            # "한쪽은 유의, 한쪽은 비유의" 로 두 효과가 다르다고 결론내는 것은
-            # 흔한 오류다 (Gelman & Stern 2006). 두 구간은 눈금도 다르므로
-            # 직접 비교가 불가능하다. 그래서 관측된 바만 적고, 보정 쪽
-            # 구간이 무엇까지 허용하는지를 함께 밝힌다.
+            # Concluding that two effects differ because one is significant and the other
+            # is not is a common error (Gelman & Stern 2006). The two intervals are also
+            # on different scales and cannot be compared directly. So only what was
+            # observed is recorded, together with what the calibration interval allows.
             if (not _ai) and _incl0:
                 _wide = max(abs(grad[1]), abs(grad[2]))
-                log("    → 판별 기울기는 0 을 벗어나고, 보정 기울기는 벗어나지 않는다.")
-                log("       다만 이것만으로 '두 효과가 다르다' 고 결론내면 안 된다 —")
-                log("       유의/비유의의 대비는 차이의 검정이 아니고(Gelman & Stern),")
-                log("       두 양은 눈금이 달라 직접 비교도 불가능하다.")
-                log("       보정 쪽 구간은 최대 %.2f 크기의 기울기까지 허용하므로" % _wide)
-                log("       '보정은 유사도와 무관하다' 는 **입증되지 않았다.**")
-                log("       말할 수 있는 것: 판별력은 유사도에 따라 변하고,")
-                log("       보정 배율에서는 같은 표본으로 변화를 검출하지 못했다.")
+                log(
+                    "    -> the discrimination slope excludes 0 and the calibration slope does not."
+                )
+                log("       That alone does not support 'the two effects differ' - the contrast")
+                log("       between significant and not significant is not a test of a difference")
+                log("       (Gelman & Stern), and the two quantities are on different scales.")
+                log("       The calibration interval allows a slope of up to %.2f, so" % _wide)
+                log("       'calibration is unrelated to similarity' is **not established.**")
+                log("       What can be said: discrimination varies with similarity, and no")
+                log("       variation in the calibration ratio was detected in this sample.")
             rows.append(
                 {
                     "dataset": name,
-                    "stratum": "판별 기울기(상위−하위 AUROC)",
+                    "stratum": "discrimination slope (upper minus lower AUROC)",
                     "n": np.nan,
                     "ece_ratio": agrad[0],
                     "ratio_lo": agrad[1],
@@ -364,12 +370,12 @@ def run(name, fn, reps):
                     "underpowered": False,
                 }
             )
-        log("    [주의] 이 구간은 검증군 재표집만 반영한다. 대조군 재표집")
-        log("           변동이 빠져 있으므로 **실제보다 좁다.**")
+        log("    [note] this interval carries held-out resampling only. The variation of")
+        log("           the control resampling is absent, so it is **narrower than the truth.**")
     rows.append(
         {
             "dataset": name,
-            "stratum": "유사도 기울기(하위−상위)",
+            "stratum": "similarity slope (lower minus upper)",
             "n": np.nan,
             "ece_ratio": grad[0],
             "ratio_lo": grad[1],
@@ -379,26 +385,26 @@ def run(name, fn, reps):
     )
     log("")
 
-    # ---------------- AD 필터 — 재적합 없음 --------------------------
-    log("AD 필터 — 가장 낯선 x% 를 버리면 무엇이 회복되는가 (재적합 없음)")
+    # ---------------- the AD filter - no refitting --------------------------
+    log("AD filter - what is recovered by discarding the least familiar x% (no refitting)")
     log(
         "  %-8s %8s %8s %8s %8s %12s %12s"
-        % ("버림", "적용률", "남은n", "ECE", "AUROC", "무작위버림ECE", "차이")
+        % ("discarded", "coverage", "n left", "ECE", "AUROC", "random-discard ECE", "difference")
     )
     log("  " + "-" * 72)
-    order = np.argsort(sim)  # 낯선 것부터
+    order = np.argsort(sim)  # least familiar first
     frows = []
     for x in DROPS:
         k = int(round(x * len(sim)))
         keep = order[k:] if k else order
         ys, ps = y_post[keep], p_post[keep]
         if not enough(ys):
-            log("  %-8s 표본부족 — 건너뜀" % ("%.0f%%" % (x * 100)))
+            log("  %-8s underpowered - skipped" % ("%.0f%%" % (x * 100)))
             continue
         e_ad, a_ad = S.ece(ys, ps), (
             float(roc_auc_score(ys, ps)) if len(np.unique(ys)) > 1 else np.nan
         )
-        # 같은 수를 무작위로 버리는 대조군 (예측은 고정, 재적합 없음)
+        # the control discards the same number at random (predictions fixed, no refitting)
         rr = np.random.default_rng(S.SEED + 40000)
         ev = []
         for _ in range(200):
@@ -432,9 +438,9 @@ def run(name, fn, reps):
             }
         )
     log("")
-    log("  [읽는 법] 'ECE' 와 '무작위버림ECE' 가 같으면 AD 필터는 어려운 분자를")
-    log("            골라낸 것이 아니라 그냥 표본을 줄인 것이다. 차이가 음수로")
-    log("            뚜렷해야 필터가 값어치를 한다.")
+    log("  [how to read] If 'ECE' and 'random-discard ECE' agree, the AD filter did not")
+    log("            pick out the hard molecules; it simply reduced the sample. The")
+    log("            difference has to be clearly negative for the filter to be worth anything.")
     log("")
     return rows, frows
 
@@ -443,8 +449,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reps", type=int, default=30)
     a = ap.parse_args()
-    log("적용범위 — 미설명분이 낯선 분자에 몰려 있는가 (Major 3 잔여분)")
-    log("층별 대조군 %d회, 시드 %d. 대조군은 층과 크기·양성률을 맞춘다." % (a.reps, S.SEED))
+    log(
+        "Applicability domain - is the unexplained part concentrated in unfamiliar molecules (what remains of Major 3)"
+    )
+    log(
+        "%d control repeats per stratum, seed %d. The control matches the stratum's size and positive rate."
+        % (a.reps, S.SEED)
+    )
     log("")
     R, F = [], []
     for name, fn in S.DATASETS:
@@ -459,34 +470,47 @@ def main():
     )
 
     log("=" * 108)
-    log("판정")
+    log("verdict")
     log("=" * 108)
-    log("[읽는 법] 층별 **배율** 을 본다. 유사도가 낮은 층일수록 배율이 크면")
-    log("          적용범위 가설이 지지된다. 배율이 층마다 비슷하면 시간분할의")
-    log("          보정 붕괴는 화학적 낯섦이 아니라 **전역적** 이다 — 그 경우")
-    log("          AD 필터는 처방이 되지 못하고, §14 의 구간별 ECE 차이는")
-    log("          유병률 교란이었다는 뜻이 된다.")
+    log("[how to read] Read the **ratio** per stratum. A larger ratio in the less")
+    log("          similar strata supports the applicability-domain hypothesis.")
+    log("          Similar ratios across strata mean the time split's calibration")
+    log("          collapse is **global** rather than chemical unfamiliarity - in")
+    log(
+        "          which case the AD filter is no prescription and the ECE differences between the §14 bands were prevalence confounding."
+    )
     log("")
     d_ = pd.DataFrame(R)
     for ds in d_.dataset.unique():
-        # 기울기 행은 층이 아니므로 층별 목록에서 뺀다
+        # the slope rows are not strata, so they are left out of the per-stratum list
         g = d_[
             (d_.dataset == ds)
             & (~d_.underpowered)
-            & (~d_.stratum.isin(["유사도 기울기(하위−상위)", "판별 기울기(상위−하위 AUROC)"]))
+            & (
+                ~d_.stratum.isin(
+                    [
+                        "similarity slope (lower minus upper)",
+                        "discrimination slope (upper minus lower AUROC)",
+                    ]
+                )
+            )
         ]
         if not len(g):
-            log("  %s — 전 층 표본부족" % ds)
+            log("  %s - every stratum underpowered" % ds)
             continue
         log("  %s" % ds)
         for _, r in g.iterrows():
             log(
-                "    %-20s 양성률 %.4f  ECE %.4f  배율 %.2f  p %.4f"
+                "    %-20s positive rate %.4f  ECE %.4f  ratio %.2f  p %.4f"
                 % (r.stratum, r.pos_rate, r.ece, r.ece_ratio, r.p_phipson_smyth)
             )
         for _lab, _key, _fmt in (
-            ("보정 기울기(배율)", "유사도 기울기(하위−상위)", "%+.2f"),
-            ("판별 기울기(AUROC)", "판별 기울기(상위−하위 AUROC)", "%+.4f"),
+            ("calibration slope (ratio)", "similarity slope (lower minus upper)", "%+.2f"),
+            (
+                "discrimination slope (AUROC)",
+                "discrimination slope (upper minus lower AUROC)",
+                "%+.4f",
+            ),
         ):
             gr = d_[(d_.dataset == ds) & (d_.stratum == _key)]
             if not len(gr) or gr.iloc[0].ece_ratio != gr.iloc[0].ece_ratio:
@@ -500,11 +524,11 @@ def main():
                     r0.ece_ratio,
                     r0.ratio_lo,
                     r0.ratio_hi,
-                    "**주장 불가** (0 포함)" if inc else "**차이 있음**",
+                    "**cannot be claimed** (includes 0)" if inc else "**a difference**",
                 )
             )
         log("")
-    log("저장: %s" % os.path.join(RES, "applicability_domain.csv"))
+    log("saved: %s" % os.path.join(RES, "applicability_domain.csv"))
     log("      %s" % os.path.join(RES, "applicability_domain_filter.csv"))
     log("      %s" % os.path.join(RES, "applicability_domain_summary.txt"))
     log.save(Path(RES) / "applicability_domain_summary.txt")

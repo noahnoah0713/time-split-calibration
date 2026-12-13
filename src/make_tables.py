@@ -1,17 +1,19 @@
-"""투고용 LaTeX 표 생성기.
+"""LaTeX table generator for the submission.
 
-모든 수치를 results/ 의 CSV·TXT 에서 직접 읽어 manuscript/ 의 .tex 표를 만든다.
-make_report.py 와 같은 원칙이다 — 문장만 이 파일에 있고 숫자는 전부 데이터에서 온다.
-손으로 옮겨 적는 단계가 없으므로 전사 오류가 원리적으로 생기지 않는다.
+Every number is read straight from the CSV and TXT files in results/ and the
+.tex tables in manuscript/ are built from them. The principle is the same as
+make_report.py - only the sentences live in this file and all the numbers come
+from the data. There is no step that copies a figure by hand, so a transcription
+error cannot arise in principle.
 
     python src/make_tables.py
 
-저널 규칙 (Journal of Cheminformatics / Springer Nature sn-jnl):
-  * 표 제목(캡션)은 표 위, 15단어 이내
-  * 범례(legend)는 표 아래 \\footnotetext
-  * 색·음영 없음
-  * 천 단위 구분기호 없음
-  * 그림 제목·범례는 이미지 파일 안이 아니라 .tex 에 둔다
+Journal rules (Journal of Cheminformatics / Springer Nature sn-jnl):
+  * the table caption goes above the table, 15 words or fewer
+  * the legend goes below the table in \\footnotetext
+  * no colour or shading
+  * no thousands separators
+  * figure captions and legends go in the .tex, not inside the image file
 """
 
 import io
@@ -26,13 +28,17 @@ def _find_root():
     import os as _o
 
     cands = []
+    # FDA_ROOT first, as every other script in src honours it; without it a
+    # mounted copy of the project would win over the one this file sits in
+    if _o.environ.get("FDA_ROOT"):
+        cands.append(_o.environ["FDA_ROOT"])
     cands += _g.glob(_o.path.expanduser("~/mnt/FDA"))
     cands += _g.glob(_o.path.expanduser("~/mnt/*/FDA"))
     cands.append(_o.path.dirname(_o.path.dirname(_o.path.abspath(__file__))))
     for c in cands:
         if _o.path.isdir(_o.path.join(c, "results")) and _o.path.isdir(_o.path.join(c, "src")):
             return c
-    raise SystemExit("프로젝트 루트를 찾지 못했다: %s" % cands)
+    raise SystemExit("project root not found: %s" % cands)
 
 
 ROOT = _find_root()
@@ -49,7 +55,7 @@ def txt(n):
     return io.open(os.path.join(RES, n), encoding="utf-8").read()
 
 
-# ---------------------------------------------------------------- 서식 도우미
+# ---------------------------------------------------------------- formatting helpers
 def f4(x):
     return "%.4f" % float(x)
 
@@ -75,10 +81,10 @@ def sg(x):
 
 
 def ci3(lo, hi):
-    """저널 관행대로 신뢰구간은 세 자리로 줄여 적는다.
+    """Confidence intervals are written to three digits, as the journals do.
 
-    하한이나 상한이 음수면 "--" 구분자가 음부호와 섞여
-    "[-0.079--0.253]" 처럼 읽히므로 쉼표로 가른다.
+    With a negative lower or upper bound the "--" separator mixes with the
+    minus sign and reads as "[-0.079--0.253]", so a comma separates them.
     """
     sep = ", " if (lo < 0 or hi < 0) else "--"
     return "[%s%s%s]" % (f3(lo), sep, f3(hi))
@@ -89,7 +95,7 @@ def pm(m, s):
 
 
 def tex(s):
-    """셀에 들어가는 문자열의 LaTeX 특수문자를 막는다."""
+    """Escapes the LaTeX special characters in a string going into a cell."""
     s = str(s)
     for a, b in [
         ("\\", r"\textbackslash{}"),
@@ -107,7 +113,7 @@ def tex(s):
     return s
 
 
-# ---------------------------------------------------------------- 데이터 적재
+# ---------------------------------------------------------------- loading the data
 bc = cv("baseline_cv_per_fold.csv")
 cal = cv("calibration_results.csv")
 bd = cv("brier_decomposition.csv")
@@ -152,30 +158,30 @@ PCR = {
 EP = {d: ep[ep.dataset == d].iloc[0] for d in DS}
 NANA = {d: int(T[d].n_train + T[d].n_test) for d in DS}
 
-# 공집합 비율은 CSV 에 열이 없고 요약 txt 에만 있다. 줄 단위로 읽는다.
+# The empty-set rate has no column in the CSV and is only in the summary txt. Read line by line.
 EMPTY, _cd, _ca = [], None, None
 for _ln in txt("conformal_prediction_summary.txt").split("\n"):
     m = re.match(r"^(DILIrank|DICTrank)\s", _ln)
     if m:
         _cd = m.group(1)
         continue
-    m = re.search(r"목표 커버리지 (\d+)%", _ln)
+    m = re.search(r"target coverage (\d+)%", _ln)
     if m:
         _ca = int(m.group(1))
         continue
-    m = re.search(r"공집합 비율\s+([\d.]+)\s+([\d.]+)", _ln)
+    m = re.search(r"share of empty sets\s+([\d.]+)\s+([\d.]+)", _ln)
     if m and _cd and _ca:
         EMPTY.append((_cd, _ca, float(m.group(1)), float(m.group(2))))
-assert len(EMPTY) == 4, "공집합 블록 %d개" % len(EMPTY)
+assert len(EMPTY) == 4, "%d empty-set blocks" % len(EMPTY)
 
 
-# ---------------------------------------------------------------- 출력 버퍼
+# ---------------------------------------------------------------- output buffers
 class Doc(object):
     def __init__(self, title, kind):
-        self.kind = kind  # "main" 또는 "supp"
+        self.kind = kind  # "main" or "supp"
         self.L = []
-        self.T = []  # (라벨, 줄 목록) — 표 하나당 하나
-        self._open = None  # 지금 쌓는 중인 표
+        self.T = []  # (label, list of lines) - one per table
+        self._open = None  # the table being built up now
         self.n = 0
         self.w("%" + "=" * 68 + "%")
         self.w("%% %-66s %%" % title)
@@ -197,24 +203,29 @@ class Doc(object):
             self._open.append(s)
 
     def table(self, caption, label, colspec, body, legend, placement="htbp"):
-        """표 하나를 모아 둔다. 바로 쓰지 않고 save() 에서 정해진 순서로 쓴다.
+        """Holds one table. It is not written straight away but in a fixed order in save().
 
-        왜 — 학술지는 표를 "본문에 처음 인용되는 순서로" 번호 매기라고
-        요구한다. 코드가 계산하기 편한 순서와 본문이 읽는 순서는 다르고,
-        2026-10-24 에 실제로 어긋나 있었다 (본문이 Table 10 을 Table 7 보다
-        먼저 가리켰다). 순서는 아래 MAIN_ORDER 한 곳에서 정한다.
+        Why - the journal requires tables to be numbered 'in the order they are
+        first cited in the text'. The order convenient for the code to compute
+        in is not the order the text reads in, and on 2026-10-24 the two were in
+        fact out of step (the text pointed at Table 10 before Table 7). The order
+        is set in one place, MAIN_ORDER below.
 
-        배치는 [htbp] 다. 전에는 [h] 뿐이었는데, 줄간격 2배인 심사본에서는
-        "여기" 에 자리가 나는 일이 거의 없어 LaTeX 가 표를 계속 미뤘다.
-        그 결과 Table 1 이 28쪽, Table 7·8 이 참고문헌 뒤 78~79쪽에 실렸다
-        (2026-10-24 확인). t/b/p 를 열어 주면 본문 근처 위아래로 들어간다.
+        The placement is [htbp]. It used to be [h] alone, but in a
+        double-spaced referee copy there is almost never room 'here', so LaTeX
+        kept deferring the tables. The result was Table 1 on page 28 and Tables
+        7 and 8 on pages 78-79, after the references (confirmed 2026-10-24).
+        Opening t/b/p lets them go above or below, near the text.
 
-        글자 크기와 가로쓰기는 LAYOUT 에서 라벨로 찾는다. sn-jnl 단일단의
-        본문 폭은 119mm(339pt)뿐이라 열이 일곱 개를 넘으면 그대로는 넘친다.
-        어느 표를 줄이고 어느 표를 돌릴지는 눈대중이 아니라
-        src/verify13.py 가 pdflatex 로 실측해 검사한다.
+        The font size and the landscape flag are looked up by label in LAYOUT.
+        A single sn-jnl column is only 119mm (339pt) wide, so more than seven
+        columns overflows as it stands. Which table to shrink and which to rotate
+        is not eyeballed - src/verify13.py measures it with pdflatex and checks.
         """
-        assert len(caption.split()) <= 15, "캡션 %d단어: %s" % (len(caption.split()), caption)
+        assert len(caption.split()) <= 15, "caption is %d words: %s" % (
+            len(caption.split()),
+            caption,
+        )
         caption, legend = self._xref(caption), self._xref(legend)
         size, sideways = LAYOUT.get(label, (None, False))
         env = "sidewaystable" if sideways else "table"
@@ -239,13 +250,15 @@ class Doc(object):
     _XREF = re.compile(r"(?:Table~)?\\ref\{(tab:[^}]+)\}")
 
     def _xref(self, s):
-        """문서를 넘는 \\ref 를 글자 참조로 바꾼다.
+        """Turns a cross-document \\ref into a textual reference.
 
-        왜 — 본문과 보충자료는 별도 문서다. 보충 표의 각주가 본문 표를
-        \\ref 로 가리키면 컴파일 결과에 ?? 가 찍힌다. 2026-10-24 에 표를
-        본문에서 보충자료로 옮기면서 11곳이 그렇게 됐다. 어느 쪽 문서에
-        있는지는 MAIN_ORDER·SUPP_ORDER 가 알고 있으므로 여기서 자동으로
-        바꾼다 — 각주 문구를 손으로 고치면 또 어긋난다.
+        Why - the main text and the supplement are separate documents. A
+        supplementary table's footnote pointing at a main table with \\ref
+        prints ?? in the compiled output. Moving tables from the main text to
+        the supplement on 2026-10-24 did that in 11 places. MAIN_ORDER and
+        SUPP_ORDER know which document a table is in, so the substitution
+        happens automatically here - editing the footnote wording by hand goes
+        out of step again.
         """
 
         def sub(m):
@@ -259,15 +272,16 @@ class Doc(object):
         return self._XREF.sub(sub, s)
 
     def save(self, path, order=None):
-        """order 가 주어지면 그 순서로 쓴다. 빠진 표나 모르는 라벨이 있으면
-        멈춘다 — 조용히 순서를 포기하면 번호가 또 어긋난다."""
+        """With order given, the tables are written in that order. A missing table or
+        an unknown label stops the run - quietly giving up on the order puts the
+        numbering out of step again."""
         body = []
         if order is not None:
             have = [t[0] for t in self.T]
             miss = [x for x in order if x not in have]
             extra = [x for x in have if x not in order]
-            assert not miss, "순서 목록에 있는데 만들어지지 않은 표: %s" % miss
-            assert not extra, "만들어졌는데 순서 목록에 없는 표: %s" % extra
+            assert not miss, "in the order list but never built: %s" % miss
+            assert not extra, "built but not in the order list: %s" % extra
             byl = dict(self.T)
             for lab in order:
                 body += byl[lab]
@@ -275,10 +289,10 @@ class Doc(object):
             for _, lines in self.T:
                 body += lines
         io.open(path, "w", encoding="utf-8").write("\n".join(self.head + body) + "\n")
-        # 표 하나짜리 파일도 따로 쓴다. 본문은 이것을 인용한 자리에서
-        # \input 한다 — 표를 전부 Results 뒤에 몰아 두면 LaTeX 가 정의된
-        # 자리보다 앞에 놓지 못해 표가 본문에서 멀어진다 (2026-10-24 에
-        # Table 1 이 28쪽, Table 7·8 이 참고문헌 뒤에 실렸다).
+        # A one-table file is also written separately. The main text \input s it at
+        # the point where it cites the table - gathering every table after Results
+        # leaves LaTeX unable to place one before its definition, which pushes the
+        # tables away from the text (on 2026-10-24 Table 1 landed on page 28 and
         if self.kind == "main":
             d = os.path.join(os.path.dirname(path), "floats")
             if not os.path.isdir(d):
@@ -290,19 +304,20 @@ class Doc(object):
 
 
 def mref(label):
-    """본문 표 번호를 글자로 돌려준다.
+    """Returns a main-text table number as text.
 
-    왜 — 보충자료는 별도 문서라 \\ref 가 본문 표에 닿지 못하고 ?? 가 찍힌다
-    (2026-10-24 에 11곳이 그랬다). MAIN_ORDER 가 번호를 정하므로 거기서
-    세고, 라벨이 본문에 없으면 멈춘다.
+    Why - the supplement is a separate document, so \\ref cannot reach a main
+    table and prints ?? (it did in 11 places on 2026-10-24). MAIN_ORDER sets
+    the numbering, so the count comes from there, and a label that is not in
+    the main text stops the run.
     """
-    assert label in MAIN_ORDER, "본문 표가 아니다: %s" % label
+    assert label in MAIN_ORDER, "not a main-text table: %s" % label
     return "Table %d" % (MAIN_ORDER.index(label) + 1)
 
 
 def sref(label):
-    """보충 표 번호를 글자로 돌려준다 (본문에서 보충자료를 가리킬 때)."""
-    assert label in SUPP_ORDER, "보충 표가 아니다: %s" % label
+    """Returns a supplementary table number as text (for the main text pointing at the supplement)."""
+    assert label in SUPP_ORDER, "not a supplementary table: %s" % label
     return "Additional file 1: Table S%d" % (SUPP_ORDER.index(label) + 1)
 
 
@@ -314,19 +329,19 @@ def head(*cells):
     return row(*cells) + "\n\\midrule"
 
 
-# 표마다 글자 크기와 가로쓰기 여부. (크기, 가로쓰기) 이고 크기가 None 이면
-# 본문 크기다. sn-jnl 단일단(v3.1, A4)의 본문 폭은 31pc = 372pt, 가로로
-# 돌리면 194.25mm = 553pt 다. 어느 값이 필요한지는 src/verify13.py 가
-# pdflatex 로 표의 자연 폭을 재서 검사하므로, 여기를 손으로 고치면 그
-# 검사가 맞는지 말해 준다. 적지 않은 표는 그대로 본문 크기·세로쓰기다.
+# Font size and landscape flag per table. (size, landscape), and a size of None
+# means the body size. A single sn-jnl column (v3.1, A4) is 31pc = 372pt wide,
+# and 194.25mm = 553pt rotated. Which value is needed is checked by
+# src/verify13.py measuring the table's natural width with pdflatex, so editing
+# here by hand gets told whether it is right. A table not listed keeps the body size, upright.
 LAYOUT = {
-    # (글자크기, 가로쓰기). 크기가 None 이면 본문 크기다.
-    # 본문은 세로 A4 판면 372 x 553pt, 보충자료는 가로 A4 731 x 484pt 다.
-    # 폭과 높이를 모두 src/verify13.py 가 pdflatex 로 실측해 검사한다.
-    # 높이가 넘치면 LaTeX 는 "Float too large" 를 내거나(세로쓰기) 아무
-    # 말 없이 잘라 버린다 — 2026-10-24 에 S8 의 캡션과 머리행이 그렇게
-    # 사라졌다. 그래서 행이 많은 표는 글자를 줄여 높이를 맞춘다.
-    "tab:prequential": ("footnotesize", False),
+    # (font size, landscape). A size of None means the body size.
+    # The main text is a portrait A4 block of 372 x 553pt, the supplement a landscape A4 one of 731 x 484pt.
+    # Both width and height are measured with pdflatex and checked by src/verify13.py.
+    # An overfull height makes LaTeX report "Float too large" (upright) or silently
+    # truncate - on 2026-10-24 S8's caption and header row disappeared that way.
+    # So a table with many rows has its font reduced to fit the height.
+    "tab:prequential": ("tiny", False),
     "tab:subcalib": ("small", False),
     "tab:fdrall": ("small", False),
     "tab:desc": ("small", False),
@@ -341,29 +356,28 @@ LAYOUT = {
     "tab:tieavg": ("small", False),
     "tab:recency": ("footnotesize", False),
     "tab:conflict": ("tiny", False),
+    # 2026-11-29: moving it from the main text to the supplement made it 44pt wider than the landscape block
+    "tab:interval": ("footnotesize", False),
 }
 
 MAIN = Doc("Main-text tables", "main")
 SUPP = Doc("Supplementary tables", "supp")
 
-# 본문이 처음 인용하는 순서. 학술지 규정이 이 순서로 번호 매기라고 한다.
-# 본문을 고쳐 인용 순서가 바뀌면 이 목록도 같이 고친다 — 어긋나면
-# save() 가 멈춘다.
+# The order the main text first cites them in. The journal rules require this numbering order.
+# If the text is edited and the citation order changes, this list changes with it -
+# out of step, save() stops.
 MAIN_ORDER = [
     "tab:split",
     "tab:brier",
     "tab:prev",
-    "tab:recal",
-    "tab:conformal",
     "tab:covshift",
-    "tab:prequential",
     "tab:metrics",
 ]
 
-# 보충 표도 같은 규정을 따른다. 본문은 \ref 가 아니라 "Additional file 1:
-# Table S<n>" 라는 글자로 보충 표를 가리키므로(문서가 달라 \ref 가 안 된다)
-# 이 목록의 순서가 곧 S 번호다. 본문 인용 순서와 어긋나면
-# src/verify12.py 의 보충표 검사가 멈춘다.
+# Supplementary tables follow the same rule. The main text points at a
+# supplementary table with the text "Additional file 1: Table S<n>" rather than
+# \ref (different documents, so \ref does not work), so this list's order is the
+# S numbering. Out of step with the citation order, src/verify12.py's supplementary-table check stops.
 SUPP_ORDER = [
     "tab:fdrall",
     "tab:sweep",
@@ -371,6 +385,8 @@ SUPP_ORDER = [
     "tab:desc",
     "tab:nontemporal",
     "tab:shiftmatched",
+    "tab:recal",
+    "tab:conformal",
     "tab:mondrian",
     "tab:recency",
     "tab:prior",
@@ -381,6 +397,7 @@ SUPP_ORDER = [
     "tab:reverse",
     "tab:concept",
     "tab:power",
+    "tab:prequential",
     "tab:interval",
     "tab:gridr3",
     "tab:horizon",
@@ -394,7 +411,7 @@ SUPP_ORDER = [
     "tab:carbon",
 ]
 
-# ================================================================ T1 분할 설계
+# ================================================================ T1 split design
 _b = []
 _b.append(head("Dataset", "Validation design", "AUROC", "ECE"))
 for i, d in enumerate(DS):
@@ -447,7 +464,7 @@ MAIN.table(
     ),
 )
 
-# ================================================================ T2 Murphy 분해
+# ================================================================ T2 Murphy decomposition
 _b = []
 _b.append(
     row("", "\\multicolumn{2}{c}{DILIrank}", "\\multicolumn{2}{c}{DICTrank}").replace(
@@ -575,7 +592,7 @@ MAIN.table(
     ),
 )
 
-# ================================================================ T3 유병률 통제
+# ================================================================ T3 prevalence control
 _lab = {
     "R1": "(R1) Unconstrained random",
     "R2": "(R2) Held-out rate matched",
@@ -628,9 +645,9 @@ MAIN.table(
     ),
 )
 
-# ================================================================ T4 재보정
-# §10 본표의 적합셋·보정셋 크기와 보정셋 연도 범위는 CSV 에 없고 요약 txt 에만 있다.
-# 비율을 추측하지 않고 거기서 직접 읽는다.
+# ================================================================ T4 recalibration
+# The fit/calibration set sizes and the calibration set's year span for §10's main table are not in the CSV, only in the summary txt.
+# They are read from there rather than guessed from the fraction.
 RCAL = {}
 _cd = None
 for _ln in txt("recalibration_summary.txt").split("\n"):
@@ -641,17 +658,19 @@ for _ln in txt("recalibration_summary.txt").split("\n"):
         continue
     if _cd is None:
         continue
-    m = re.search(r"학습\(적합\)\s*n=(\d+)", _ln)
+    m = re.search(r"fit\s+n=(\d+)", _ln)
     if m:
         RCAL[_cd].setdefault("n_fit", int(m.group(1)))
         continue
-    m = re.search(r"보정셋\s+n=(\d+)\s*\(승인\s*([\d~]+)\)", _ln)
+    m = re.search(r"calibrate\s+n=(\d+)\s*\(approved\s*([\d-]+)\)", _ln)
     if m:
         RCAL[_cd].setdefault("n_calib", int(m.group(1)))
-        RCAL[_cd].setdefault("span", m.group(2).replace("~", "--"))
+        RCAL[_cd].setdefault("span", m.group(2).replace("-", "--"))
         continue
 for d in DS:
-    assert {"n_fit", "n_calib", "span"} <= set(RCAL[d]), "재보정 요약 파싱 실패: %s" % d
+    assert {"n_fit", "n_calib", "span"} <= set(RCAL[d]), (
+        "failed to parse the recalibration summary: %s" % d
+    )
 _MAINFRAC = float(RCAL["DILIrank"]["n_calib"]) / (
     RCAL["DILIrank"]["n_fit"] + RCAL["DILIrank"]["n_calib"]
 )
@@ -699,7 +718,7 @@ _b.append(
     )
 )
 _fr = sorted(float(x) for x in recs.calib_frac.dropna().unique())
-# isotonic 이 판별력을 흔드는 폭은 '같은 보정셋 비율의 무보정(A\')' 과의 차이로 잰다.
+# How far isotonic moves discrimination is measured as the difference from the uncorrected arm at the same calibration-set fraction (A').
 _ISOMAX = 0.0
 for _d in DS:
     for _f in _fr:
@@ -708,7 +727,7 @@ for _d in DS:
         _c = _g[_g.method.str.startswith("C.")]
         if len(_a) and len(_c):
             _ISOMAX = max(_ISOMAX, abs(float(_c.auroc.iloc[0]) - float(_a.auroc.iloc[0])))
-MAIN.table(
+SUPP.table(
     "Recalibration strategies evaluated on the temporal held-out set",
     "tab:recal",
     "lcccc",
@@ -784,7 +803,7 @@ _empsent = (
         "; ".join("%s at nominal %d\\%% at a rate of %s" % (e[0], e[1], f3(e[2])) for e in _enz),
     )
 )
-MAIN.table(
+SUPP.table(
     "Split conformal coverage under random and temporal validation",
     "tab:conformal",
     "llcccc",
@@ -828,7 +847,7 @@ MAIN.table(
     ),
 )
 
-# ================================================================ T6 큐레이션 민감도
+# ================================================================ T6 curation sensitivity
 _b = [head("Dataset", "Condition", "$n$", "ECE", "Control ECE", "Ratio", "Reliability share")]
 _SC = {
     "S0": "Primary analysis",
@@ -893,7 +912,10 @@ _alls = (
     + [float(x) for x in ster.share_reliability]
 )
 _nrows = len([ln for ln in _b if ln.endswith("\\\\") and "multicolumn" not in ln])
-assert len(_allr) == _nrows, "각주 범위 %d 과 표 행 %d 이 어긋난다" % (len(_allr), _nrows)
+assert len(_allr) == _nrows, "footnote range %d and table rows %d are out of step" % (
+    len(_allr),
+    _nrows,
+)
 SUPP.table(
     "Sensitivity of the primary result to three data-curation decisions",
     "tab:curation",
@@ -914,7 +936,7 @@ SUPP.table(
     % (len(_allr), f2(min(_allr)), f2(max(_allr)), p1(min(_alls)), p1(max(_alls)), p1(min(_alls))),
 )
 
-# ================================================================ T7 역방향 분할 (§12.2)
+# ================================================================ T7 reverse split (§12.2)
 _REPS = int(rv.n_rep_valid.max())
 _b = [
     head(
@@ -939,11 +961,11 @@ _RL = {
 for i, d in enumerate(DS):
     if i:
         _b.append("\\midrule")
-    _ntr = {"정방향(참고)": int(T[d].n_train), "역방향": int(T[d].n_test)}
+    _ntr = {"forward (reference)": int(T[d].n_train), "reverse": int(T[d].n_test)}
     first = True
     for _, r in rv[rv.dataset == d].iterrows():
         key = r.setting.split(".")[0].strip()
-        dirn = "Forward" if str(r.direction).startswith("정") else "Reverse"
+        dirn = "Forward" if str(r.direction).startswith("forward") else "Reverse"
         isT = key == "T"
         _b.append(
             row(
@@ -961,12 +983,14 @@ for i, d in enumerate(DS):
         )
         first = False
 _rvT = {
-    d: rv[(rv.dataset == d) & (rv.direction == "역방향") & (rv.setting.str.startswith("T"))].iloc[0]
+    d: rv[(rv.dataset == d) & (rv.direction == "reverse") & (rv.setting.str.startswith("T"))].iloc[
+        0
+    ]
     for d in DS
 }
 _rvR = {
     (d, b): rv[
-        (rv.dataset == d) & (rv.direction == "역방향") & (rv.setting.str.startswith(b))
+        (rv.dataset == d) & (rv.direction == "reverse") & (rv.setting.str.startswith(b))
     ].iloc[0]
     for d in DS
     for b in ("R1", "R2", "R3")
@@ -1012,7 +1036,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ T8 비시간 분할 (§13.5)
+# ================================================================ T8 non-temporal splits (§13.5)
 _b = [
     head(
         "Dataset",
@@ -1070,7 +1094,7 @@ _rho_auc = _spearman(sm.shift_auc, sm.ece_ratio)
 _rho_prev = _spearman((sm.pos_rate_test - sm.pos_rate_train).abs(), sm.ece_ratio)
 _x = sm[sm.split.str.startswith("X")]
 _nt = sm[~sm.split.str.startswith("T")]
-assert sm.n_rep_valid.nunique() == 1, "분할별 반복 수가 다르다"
+assert sm.n_rep_valid.nunique() == 1, "the repeat counts differ by split"
 _SMREP = int(sm.n_rep_valid.iloc[0])
 _tt = {d: sm[(sm.dataset == d) & (sm.split.str.startswith("T"))].iloc[0] for d in DS}
 SUPP.table(
@@ -1114,7 +1138,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ T9 사전확률 추정 (§10.2)
+# ================================================================ T9 prior estimation (§10.2)
 _PL = {
     "P0": "(P0) Assume no shift: training rate",
     "P1": "(P1) Mean predicted probability",
@@ -1123,10 +1147,10 @@ _PL = {
     "P4": "(P4) Oracle: held-out rate",
 }
 _IL = {
-    "학습군 라벨만": "training labels only",
-    "라벨 없음": "none",
-    "**검증군 라벨**": "held-out labels",
-    "검증군 라벨": "held-out labels",
+    "training labels only": "training labels only",
+    "no label": "none",
+    "**held-out labels**": "held-out labels",
+    "all held-out labels": "held-out labels",
 }
 _b = [
     head(
@@ -1144,7 +1168,7 @@ for i, d in enumerate(DS):
         _b.append("\\midrule")
     first = True
     _pg = pe[(pe.dataset == d) & (pe.estimator.str.match(r"^P\d"))]
-    assert len(_pg) == 5, "사전확률 추정량 %d개" % len(_pg)
+    assert len(_pg) == 5, "%d prior estimators" % len(_pg)
     for _, r in _pg.iterrows():
         key = str(r.estimator).split()[0]
         _b.append(
@@ -1202,7 +1226,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S1 시대 분류기 (§13.1-13.2)
+# ================================================================ S1 era classifier (§13.1-13.2)
 _b = [
     head(
         "Dataset",
@@ -1256,7 +1280,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S2 기술자 이동 (§13.2)
+# ================================================================ S2 descriptor shift (§13.2)
 _DL = {
     "MolWt": "Molecular weight",
     "MolLogP": "Calculated logP",
@@ -1303,8 +1327,8 @@ SUPP.table(
 )
 
 
-# ================================================================ T10 개념 이동 (§17.3)
-# 팔 이름은 한글 원본 -> 논문 영문 라벨로 옮긴다. 키는 접두사다.
+# ================================================================ T10 concept shift (§17.3)
+# The arm names are carried from the source values to the paper's English labels. The keys are prefixes.
 _ARM = {
     "A.": ("A", "Era-matched, random 5-fold CV"),
     "A2": ("A2", "Era-matched, scaffold 5-fold CV"),
@@ -1360,7 +1384,7 @@ for i, d in enumerate(DS):
         )
         first = False
 
-# 3분해는 표 안이 아니라 각주에 쓴다. 합이 정확히 B-A 임을 보여야 한다.
+# The three-way decomposition goes in the footnote, not inside the table. It has to show that the sum is exactly B-A.
 _dec = {}
 for d in DS:
     a, b_, c_, dd = (CS[(d, "A.")], CS[(d, "B.")], CS[(d, "C.")], CS[(d, "D.")])
@@ -1368,7 +1392,7 @@ for d in DS:
         era=dd.ece - a.ece, rate=c_.ece - dd.ece, size=b_.ece - c_.ece, tot=b_.ece - a.ece
     )
     _chk = _dec[d]["era"] + _dec[d]["rate"] + _dec[d]["size"]
-    assert abs(_chk - _dec[d]["tot"]) < 1e-9, "3분해 합 불일치 %s" % d
+    assert abs(_chk - _dec[d]["tot"]) < 1e-9, "three-way decomposition sum disagrees %s" % d
 _nrep = int(cs.n_rep_valid.max())
 SUPP.table(
     "Concept shift isolated by holding training size and prevalence fixed",
@@ -1417,7 +1441,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ T11 유병률 스윕 (§17.4)
+# ================================================================ T11 prevalence sweep (§17.4)
 SWF = {r.dataset: r for _, r in swf.iterrows()}
 _b = [
     head(
@@ -1443,7 +1467,7 @@ for i, d in enumerate(DS):
             mark = "$^{a}$"
         elif bool(r.is_pre2010_rate):
             mark = "$^{b}$"
-        _g = 0.0 if abs(float(r.gap)) < 5e-5 else float(r.gap)  # 반올림 잡음 스냅
+        _g = 0.0 if abs(float(r.gap)) < 5e-5 else float(r.gap)  # snap the rounding noise
         _b.append(
             row(
                 d if first else "",
@@ -1511,12 +1535,12 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S3 두 데이터셋 상관 (§13.6)
+# ================================================================ S3 correlation between the two datasets (§13.6)
 _QL = {
-    "잔차 y-p (부호 있음)": "Signed residual $y-p$",
-    "절대잔차 |y-p|": "Absolute residual $|y-p|$",
-    "라벨 y (phi)": "Label $y$ (phi coefficient)",
-    "예측 p": "Predicted probability $p$",
+    "residual y-p (signed)": "Signed residual $y-p$",
+    "absolute residual |y-p|": "Absolute residual $|y-p|$",
+    "label y (phi)": "Label $y$ (phi coefficient)",
+    "prediction p": "Predicted probability $p$",
 }
 _b = [head("Quantity", "$n$", "Pearson $r$", "95\\% CI", "Spearman")]
 for _, r in cso.iterrows():
@@ -1562,7 +1586,7 @@ SUPP.table(
 )
 
 
-# ================================================================ T12 최신성 가중 (§20)
+# ================================================================ T12 recency weighting (§20)
 _TL = {}
 for _, r in rw.iterrows():
     _TL[(r.dataset, r.tag)] = r
@@ -1624,13 +1648,13 @@ for d in DS:
     _SS[d] = _g.loc[_g.ece.idxmin()]
 assert (
     abs(float(_SS["DILIrank"].ece) - float(_BB["DILIrank"].ece)) < 1e-12
-), "DILIrank sweep 최솟값이 균등이 아니다 — 본문 서술을 고쳐야 한다"
+), "the DILIrank sweep minimum is not the uniform arm - the text has to be corrected"
 
 SUPP.table(
     "Recency weighting of the training set does not repair calibration",
     "tab:recency",
     "lP{4.2cm}cccccccccc",
-    _b,  # 12열
+    _b,  # 12 columns
     "Weights are $0.5^{(2010-\\mathrm{year})/\\tau}$, so a smaller half-life $\\tau$ "
     "concentrates the training set on recent approvals; uniform weights reproduce the "
     "temporal split of Table~\\ref{tab:split}. Truncation keeps only the last $K$ years and "
@@ -1665,16 +1689,15 @@ SUPP.table(
 )
 
 
-# ================================================================ T13 적용범위 (§21)
+# ================================================================ T13 applicability domain (§21)
 _SL = {
-    "Tanimoto ㅏ위 1/3": "Nearest-neighbour Tanimoto, lowest third",
-    "Tanimoto 중위 1/3": "Nearest-neighbour Tanimoto, middle third",
-    "Tanimoto 상위 1/3": "Nearest-neighbour Tanimoto, highest third",
-    "스캐폴드 기존": "Scaffold seen in training set",
-    "스캐폴드 신규": "Scaffold unseen in training set",
+    "Tanimoto low third": "Nearest-neighbour Tanimoto, lowest third",
+    "Tanimoto middle third": "Nearest-neighbour Tanimoto, middle third",
+    "Tanimoto high third": "Nearest-neighbour Tanimoto, highest third",
+    "scaffold seen": "Scaffold seen in training set",
+    "scaffold new": "Scaffold unseen in training set",
 }
-_SL["Tanimoto 하위 1/3"] = "Nearest-neighbour Tanimoto, lowest third"
-_strat = ad[~ad.stratum.str.contains("기울기")]
+_strat = ad[~ad.stratum.str.contains("slope")]
 _b = [
     head(
         "Dataset",
@@ -1731,7 +1754,10 @@ _ok = _strat[(~_strat.underpowered)]
 _n_over = int((_ok.ratio_lo > 1.0).sum())
 _GR = {}
 for d in DS:
-    for k, nm in (("유사도 기울기(하위−상위)", "cal"), ("판별 기울기(상위−하위 AUROC)", "dis")):
+    for k, nm in (
+        ("similarity slope (lower minus upper)", "cal"),
+        ("discrimination slope (upper minus lower AUROC)", "dis"),
+    ):
         r = ad[(ad.dataset == d) & (ad.stratum == k)]
         if len(r):
             r = r.iloc[0]
@@ -1775,7 +1801,7 @@ SUPP.table(
     ),
 )
 
-# ---------------------------------------------- S4 AD 필터 (보충)
+# ---------------------------------------------- S4 AD filter (supplement)
 _b = [
     head(
         "Dataset",
@@ -1823,7 +1849,7 @@ SUPP.table(
     "in the main text." % (_npos, _nset),
 )
 
-# ================================================================ T13 상수 예측기
+# ================================================================ T13 constant predictor
 tb = cv("trivial_baseline.csv")
 _TBL = [
     ("M.", "Trained model (XGBoost)"),
@@ -1854,8 +1880,8 @@ for i, d in enumerate(DS):
     if i:
         _b.append("\\midrule")
     for j, (pref, lab) in enumerate(_TBL):
-        t = _tbr(d, "시간분할", pref)
-        r = _tbr(d, "무작위분할", pref)
+        t = _tbr(d, "time split", pref)
+        r = _tbr(d, "random split", pref)
         _b.append(
             row(
                 d if j == 0 else "", lab, f4(t.brier), sg(t.bss_vs_C0), f4(r.brier), sg(r.bss_vs_C0)
@@ -1865,13 +1891,13 @@ _nw = sum(
     1
     for d in DS
     for c in ("C0.", "C1.", "C2.")
-    if _tbr(d, "시간분할", "M.").brier > _tbr(d, "시간분할", c).brier
+    if _tbr(d, "time split", "M.").brier > _tbr(d, "time split", c).brier
 )
 _nb = sum(
     1
     for d in DS
     for c in ("C0.", "C1.", "C2.")
-    if _tbr(d, "무작위분할", "M.").brier < _tbr(d, "무작위분할", c).brier
+    if _tbr(d, "random split", "M.").brier < _tbr(d, "random split", c).brier
 )
 SUPP.table(
     "Under temporal validation the model is outscored by a constant",
@@ -1887,10 +1913,15 @@ SUPP.table(
     "with features, model, hyperparameters and seed held fixed. AUROC on the same temporal "
     "split is %s and %s, so ranking survives while the probabilities do not. Constants have no "
     "ranking and no AUROC."
-    % (_nw, _nb, f4(_tbr(DS[0], "시간분할", "M.").auroc), f4(_tbr(DS[1], "시간분할", "M.").auroc)),
+    % (
+        _nw,
+        _nb,
+        f4(_tbr(DS[0], "time split", "M.").auroc),
+        f4(_tbr(DS[1], "time split", "M.").auroc),
+    ),
 )
 
-# ================================================================ T14 배율 신뢰구간
+# ================================================================ T14 ratio confidence intervals
 ri = cv("ratio_intervals.csv")
 _RIL = {
     "R1": "Random (standard)",
@@ -1933,7 +1964,7 @@ SUPP.table(
     % (
         int(ri.n_rep_valid.max()),
         "{:,}".format(
-            int(re.search(r"부트스트랩 (\d+)회", txt("ratio_intervals_summary.txt")).group(1))
+            int(re.search(r"(\d+) bootstrap draws", txt("ratio_intervals_summary.txt")).group(1))
         ),
         f3(_rlo),
         _rmin.dataset,
@@ -1943,7 +1974,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ T15 지표 비의존성
+# ================================================================ T15 metric independence
 cm = cv("calibration_metrics.csv")
 cmr = cv("calibration_metrics_ratio.csv")
 _RIL2 = {
@@ -2005,12 +2036,12 @@ MAIN.table(
     ),
 )
 
-# ================================================================ T16 하이퍼파라미터
+# ================================================================ T16 hyperparameters
 hp = cv("hparam_sensitivity.csv")
 hpc = cv("hparam_sensitivity_ctrl.csv")
 _HPA = {
-    "고정 설정": "Fixed (as used throughout)",
-    "내부 log loss 선택": "Selected on training era, log loss",
+    "fixed setting": "Fixed (as used throughout)",
+    "chosen by internal log loss": "Selected on training era, log loss",
 }
 _b = []
 _b.append(
@@ -2046,7 +2077,7 @@ _nb = {
     d: int(
         (
             _hpg[d].temporal_ece
-            <= float(hpc[(hpc.dataset == d) & (hpc.arm == "고정 설정")].ctrl_R1_ece.iloc[0])
+            <= float(hpc[(hpc.dataset == d) & (hpc.arm == "fixed setting")].ctrl_R1_ece.iloc[0])
         ).sum()
     )
     for d in DS
@@ -2086,12 +2117,12 @@ SUPP.table(
     ),
 )
 
-# ================================================================ T17 처방 검정력
+# ================================================================ T17 remedy power
 rp = cv("remedy_power.csv")
 _DEP = {
-    "배포 가능": "deployable",
-    "검증군 양성률 가정": "needs test prevalence",
-    "참고": "reference",
+    "deployable": "deployable",
+    "assumed held-out positive rate": "needs test prevalence",
+    "reference": "reference",
 }
 _RM = {
     "A'": "Uncalibrated (calibration set withheld)",
@@ -2101,7 +2132,7 @@ _RM = {
     "R.": "Recency weighting at selected half-life",
     "W1": "Class weighting to validation prevalence",
 }
-_VD = {"(가)": "improves", "(나)": "no useful gain", "(다)": "undecided"}
+_VD = {"(a)": "improves", "(b)": "no useful gain", "(c)": "undecided"}
 _b = []
 _b.append(
     head(
@@ -2133,8 +2164,8 @@ for i, d in enumerate(DS):
             )
         )
 _npow = int((rp.mde_over_gap <= 0.25).sum())
-_nhold = int(rp.verdict.str.startswith("(다)").sum())
-_dep = rp[rp.deployable == "배포 가능"]
+_nhold = int(rp.verdict.str.startswith("(c)").sum())
+_dep = rp[rp.deployable == "deployable"]
 SUPP.table(
     "Minimum detectable improvement for each proposed remedy",
     "tab:power",
@@ -2161,13 +2192,13 @@ SUPP.table(
         len(rp),
         _nhold,
         len(_dep),
-        int(_dep.verdict.str.startswith("(가)").sum()),
+        int(_dep.verdict.str.startswith("(a)").sum()),
         DS[1],
         DS[0],
     ),
 )
 
-# ================================================================ T18 공변량이동 가중
+# ================================================================ T18 covariate-shift weighting
 csw = cv("covariate_shift_weighting.csv")
 cswc = cv("covariate_shift_weighting_ctrl.csv")
 _CA = {"W0": "No weighting (as used throughout)"}
@@ -2212,8 +2243,8 @@ _r3 = {d: cswc[(cswc.dataset == d) & (cswc.control == "R3")].iloc[0] for d in DS
 MAIN.table(
     "Importance weighting by a domain classifier does not restore calibration",
     "tab:covshift",
-    # 열은 7개다 (Dataset, Training weights, Effective n, Max w, AUROC,
-    # ECE, Resolution). 서식이 8열이면 빈 열이 하나 붙어 정렬이 밀린다.
+    # There are 7 columns (Dataset, Training weights, Effective n, Max w, AUROC,
+    # ECE, Resolution). An 8-column format adds an empty column and shifts the alignment.
     "lP{2.2cm}ccccc",
     _b,
     "Training compounds are weighted by $w(x)=P(\\mathrm{post}|x)/(1-P(\\mathrm{post}|x))$, "
@@ -2240,7 +2271,7 @@ MAIN.table(
     ),
 )
 
-# ================================================================ S6 격자 R3
+# ================================================================ S6 grid R3
 g3 = cv("grid_r3.csv")
 _b = []
 _b.append(
@@ -2309,7 +2340,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S7 지평별 배율
+# ================================================================ S7 ratio by horizon
 hz = cv("horizon_ratio.csv")
 _b = []
 _b.append(
@@ -2389,7 +2420,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ T19 이동량 맞춤
+# ================================================================ T19 shift matched
 sm2 = cv("shift_matched_v2.csv")
 sm2m = cv("shift_matched_v2_matched.csv")
 _AXL = {"A1": "Molecular weight", "A2": "logP", "A3": "Random direction"}
@@ -2457,7 +2488,7 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S8 추정량 9종
+# ================================================================ S8 nine estimators
 pe2 = cv("prior_estimation_v2.csv")
 _b = []
 _b.append(
@@ -2473,20 +2504,20 @@ _b.append(
     )
 )
 _INFO = {
-    "라벨 없음": "none",
-    "학습군 라벨만": "training labels only",
-    "**검증군 라벨**": "validation labels",
+    "no label": "none",
+    "training labels only": "training labels only",
+    "**held-out labels**": "validation labels",
 }
-# 추정량 이름이 결과 CSV 에서는 한국어다. 괄호 앞만 잘라 쓰고 있었는데
-# (`split(" (")[0]`) 괄호 앞에도 한국어가 있는 것이 넷이라, 보충표에
-# 한국어가 그대로 찍히고 있었다 (2026-10-23 확인: tables_supp.tex 9줄).
-# 영문 투고본에 한국어가 들어가면 심사자 쪽에서 글자가 깨지거나
-# 컴파일이 멈춘다.
+# The estimator names used to be in the source language in the results CSV. Only the part
+# before the bracket was taken (`split(" (")[0]`), and in four of them that part was in the
+# source language too, so it printed straight into the supplementary table (confirmed 2026-10-23: 9 lines of tables_supp.tex).
+# Non-English text in an English submission breaks the glyphs on the referee's side
+# or stops the compile.
 _EST = {
-    "Q0 참값": "Q0 True prevalence (oracle)",
-    "Q4 SLD/EM, 전체 학습": "Q4 SLD/EM, full training set",
-    "Q4b SLD/EM, 보정셋 제외 학습": "Q4b SLD/EM, calibration set excluded",
-    "Q5 SLD/EM + Platt 보정": "Q5 SLD/EM after Platt scaling",
+    "Q0 true value": "Q0 True prevalence (oracle)",
+    "Q4 SLD/EM fit on all training data": "Q4 SLD/EM, full training set",
+    "Q4b SLD/EM calibration set held out": "Q4b SLD/EM, calibration set excluded",
+    "Q5 SLD/EM + Platt": "Q5 SLD/EM after Platt scaling",
 }
 for i, d in enumerate(DS):
     if i:
@@ -2542,7 +2573,7 @@ SUPP.table(
     "independent evidence." % (DS[0], DS[1], len(_cpos)),
 )
 
-# ================================================================ S9 임의성 제거
+# ================================================================ S9 tie-breaking removed
 tba = cv("tiebreak_averaged.csv")
 _rc9 = cv("recalibration_results.csv")
 _cf9 = cv("conformal_prediction.csv")
@@ -2654,14 +2685,14 @@ SUPP.table(
 
 # ================================================================ S10 Mondrian
 mdc = cv("mondrian_conformal.csv")
-_MA10 = ["A. 시간분할", "B. 무작위", "C. 무작위+양성률 맞춤"]
+_MA10 = ["A. time split", "B. random", "C. random + positive rate matched"]
 _MAEN = {
-    "A. 시간분할": "Temporal",
-    "B. 무작위": "Random",
-    "C. 무작위+양성률 맞춤": "Random, prevalence matched",
+    "A. time split": "Temporal",
+    "B. random": "Random",
+    "C. random + positive rate matched": "Random, prevalence matched",
 }
-_MM10 = ["주변형", "Mondrian"]
-_MMEN = {"주변형": "Marginal", "Mondrian": "Mondrian"}
+_MM10 = ["marginal", "Mondrian"]
+_MMEN = {"marginal": "Marginal", "Mondrian": "Mondrian"}
 _b = []
 _b.append(
     head(
@@ -2727,10 +2758,10 @@ _dsok10 = [d for d in DS if d not in _dsbad10]
 SUPP.table(
     "A per-class conformal guarantee recovers coverage in one dataset only",
     "tab:mondrian",
-    # 열이 10개다 (Dataset, Target, Split, Procedure, Coverage, Positive,
-    # Negative, Set size, z+, z-). 전에는 "llllccccc"[:10] 로 적혀 있었는데
-    # 그 문자열이 9자라 슬라이스가 9개만 돌려줬고, 모든 행이 열을 하나씩
-    # 넘겨 LaTeX 가 "Extra alignment tab" 으로 멈췄다 (2026-10-23 확인).
+    # There are 10 columns (Dataset, Target, Split, Procedure, Coverage, Positive,
+    # Negative, Set size, z+, z-). It used to read "llllccccc"[:10], but that string
+    # is 9 characters, so the slice returned only 9 and every row ran one column over,
+    # stopping LaTeX with "Extra alignment tab" (confirmed 2026-10-23).
     "llP{3.4cm}lcccccc",
     _b,
     "Marginal split conformal calibrates one quantile on the whole calibration "
@@ -2756,7 +2787,7 @@ SUPP.table(
                     float(
                         mdc[
                             (mdc.dataset == d)
-                            & (mdc.method == "주변형")
+                            & (mdc.method == "marginal")
                             & (mdc.arm == _MA10[2])
                             & ((mdc.alpha - al).abs() < 1e-9)
                         ].cov_all.iloc[0]
@@ -2764,7 +2795,7 @@ SUPP.table(
                     - float(
                         mdc[
                             (mdc.dataset == d)
-                            & (mdc.method == "주변형")
+                            & (mdc.method == "marginal")
                             & (mdc.arm == _MA10[1])
                             & ((mdc.alpha - al).abs() < 1e-9)
                         ].cov_all.iloc[0]
@@ -2780,7 +2811,7 @@ SUPP.table(
                     float(
                         mdc[
                             (mdc.dataset == d)
-                            & (mdc.method == "주변형")
+                            & (mdc.method == "marginal")
                             & (mdc.arm == _MA10[2])
                             & ((mdc.alpha - al).abs() < 1e-9)
                         ].cov_all.iloc[0]
@@ -2788,7 +2819,7 @@ SUPP.table(
                     - float(
                         mdc[
                             (mdc.dataset == d)
-                            & (mdc.method == "주변형")
+                            & (mdc.method == "marginal")
                             & (mdc.arm == _MA10[1])
                             & ((mdc.alpha - al).abs() < 1e-9)
                         ].cov_all.iloc[0]
@@ -2850,7 +2881,7 @@ SUPP.table(
                 - float(
                     mdc[
                         (mdc.dataset == d)
-                        & (mdc.method == "주변형")
+                        & (mdc.method == "marginal")
                         & (mdc.arm == _MA10[0])
                         & ((mdc.alpha - al).abs() < 1e-9)
                     ].set_size.iloc[0]
@@ -2872,7 +2903,7 @@ SUPP.table(
                 - float(
                     mdc[
                         (mdc.dataset == d)
-                        & (mdc.method == "주변형")
+                        & (mdc.method == "marginal")
                         & (mdc.arm == _MA10[0])
                         & ((mdc.alpha - al).abs() < 1e-9)
                     ].set_size.iloc[0]
@@ -2884,42 +2915,42 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S11 전수 FDR
+# ================================================================ S11 FDR over all tests
 fat = cv("fdr_all_tests.csv")
 _fnew = fat[fat.newly_included]
 _fold = fat[~fat.newly_included].copy()
 _fold["sig_existing"] = _fold.sig_existing.astype(bool)
 _fold["sig_F0"] = _fold.sig_F0.astype(bool)
 _fflipT = _fold[_fold.sig_existing & ~_fold.sig_F0]
-# 이 각주는 F0 에서 유의성을 잃는 검정의 이름을 그대로 찍는다. 그런데
-# 검정 이름이 결과 CSV 에서는 한국어다. 그래서 영문 투고본의 보충표
-# 각주에 한국어가 한 줄 들어가 있었다 (2026-10-23 확인). 기존 가족에
-# 들어 있는 검정 전부를 번역해 두고, 번역이 없는 이름이 찍히려 하면
-# 조용히 한국어를 내보내지 말고 멈춘다.
+# This footnote prints the names of the tests that lose significance at F0. Those
+# names used to be in the source language in the results CSV, so one line of the
+# supplementary table's footnote in the English submission was not English
+# (confirmed 2026-10-23). Every test in the existing family is translated here, and
+# a name with no translation stops the run rather than being emitted quietly.
 _TESTEN = {
-    "R1. 무작위": "R1, unconstrained random split",
-    "R2. 무작위 + 검증군 비율맞춤": "R2, held-out prevalence matched",
-    "R3. 무작위 + 학습·검증 비율맞춤": "R3, both prevalences matched",
-    "시간분할 성능 저하": "temporal degradation",
-    "ATC L(항종양) vs 그외": "ATC class L versus the rest",
-    "구조: MW>500": "structural subgroup, MW above 500",
-    "구조: N>=6": "structural subgroup, six or more nitrogens",
-    "구조: logP>=3": "structural subgroup, logP of 3 or above",
-    "구조: 방향환>=4": "structural subgroup, four or more aromatic rings",
-    "유사도-정답확률 Spearman": "similarity versus true-class probability, Spearman",
-    "화학공간 유사도 상/하위 AUROC 차이": "AUROC difference, high versus low similarity",
+    "R1. random": "R1, unconstrained random split",
+    "R2. random + held-out rate matched": "R2, held-out prevalence matched",
+    "R3. random + train and held-out rates matched": "R3, both prevalences matched",
+    "time-split performance loss": "temporal degradation",
+    "ATC L (antineoplastic) vs the rest": "ATC class L versus the rest",
+    "structure: MW>500": "structural subgroup, MW above 500",
+    "structure: N>=6": "structural subgroup, six or more nitrogens",
+    "structure: logP>=3": "structural subgroup, logP of 3 or above",
+    "structure: aromatic rings>=4": "structural subgroup, four or more aromatic rings",
+    "Spearman between similarity and the probability of the true class": "similarity versus true-class probability, Spearman",
+    "AUROC difference between the upper and lower similarity halves": "AUROC difference, high versus low similarity",
 }
 
 
 def _testen(name):
-    """검정 이름을 영문으로. 없는 이름이면 멈춘다 — 조용히 통과시키면
-    한국어가 그대로 투고본에 들어간다."""
+    """Translates a test name. An unknown name stops the run - passing it through
+    quietly puts untranslated text into the submission."""
     key = str(name).split(" (")[0]
     if key in _TESTEN:
         return _TESTEN[key]
-    if any("\uac00" <= ch <= "\ud7a3" for ch in key):
+    if any(0xAC00 <= ord(ch) <= 0xD7A3 for ch in key):
         raise SystemExit(
-            "make_tables: 검정 이름 번역이 없다 — %r (src/make_tables.py 의 _TESTEN 에 추가할 것)"
+            "make_tables: no translation for the test name %r (add it to _TESTEN in src/make_tables.py)"
             % key
         )
     return key
@@ -3011,22 +3042,22 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S12 하위집단 보정
+# ================================================================ S12 subgroup calibration
 sgc = cv("subgroup_calibration.csv")
 _sgok = sgc[~sgc.underpowered.astype(bool)]
 _sgup = sgc[sgc.underpowered.astype(bool)]
 _dupS = set(zip(_sgok.dataset, _sgok.stratum))
 _SGEN = {
     "ATC L": "ATC class L (antineoplastic and immunomodulating)",
-    "ATC L 대 그외: 그외": "ATC classes other than L",
-    "구조 MW>500 참": "Molecular weight $>$ 500",
-    "구조 MW>500 거짓": "Molecular weight $\\leq$ 500",
-    "구조 방향환>=4 참": "At least four aromatic rings",
-    "구조 방향환>=4 거짓": "Fewer than four aromatic rings",
-    "구조 N>=6 참": "At least six nitrogen atoms",
-    "구조 N>=6 거짓": "Fewer than six nitrogen atoms",
-    "구조 logP>=3 참": "logP $\\geq$ 3",
-    "구조 logP>=3 거짓": "logP $<$ 3",
+    "ATC L vs the rest: the rest": "ATC classes other than L",
+    "structure MW>500 true": "Molecular weight $>$ 500",
+    "structure MW>500 false": "Molecular weight $\\leq$ 500",
+    "structure aromatic rings>=4 true": "At least four aromatic rings",
+    "structure aromatic rings>=4 false": "Fewer than four aromatic rings",
+    "structure N>=6 true": "At least six nitrogen atoms",
+    "structure N>=6 false": "Fewer than six nitrogen atoms",
+    "structure logP>=3 true": "logP $\\geq$ 3",
+    "structure logP>=3 false": "logP $<$ 3",
 }
 _b = []
 _b.append(
@@ -3048,7 +3079,7 @@ for i, d in enumerate(DS):
         _b.append("\\midrule")
     first = True
     for _, r in _sgok[_sgok.dataset == d].iterrows():
-        if r.stratum == "ATC L 대 그외: L" and (d, "ATC L") in _dupS:
+        if r.stratum == "ATC L vs the rest: L" and (d, "ATC L") in _dupS:
             continue
         ex = (r.ratio_lo > 1) or (r.ratio_hi < 1)
         if ex:
@@ -3071,7 +3102,7 @@ _ntotS = sum(
     1
     for d in DS
     for _, r in _sgok[_sgok.dataset == d].iterrows()
-    if not (r.stratum == "ATC L 대 그외: L" and (d, "ATC L") in _dupS)
+    if not (r.stratum == "ATC L vs the rest: L" and (d, "ATC L") in _dupS)
 )
 SUPP.table(
     "Calibration loss is present in every subgroup that could be measured",
@@ -3105,17 +3136,17 @@ SUPP.table(
     ),
 )
 
-# ================================================================ M20 배포 시뮬레이션
+# ================================================================ M20 deployment simulation
 pq = cv("prequential_retraining.csv")
 pqd = cv("prequential_retraining_delta.csv")
 _PQEN = {
-    "P0. 고정 모델": "Fixed model (trained once, pre-2010)",
-    "P1. 해마다 재학습": "Annual retraining",
-    "P2. 재학습+재보정": "Annual retraining and recalibration",
-    "C1. 연도 무작위": "Shuffled years",
-    "C2. 연도 무작위+양성률 맞춤": "Shuffled years, prevalence matched",
-    "C1r. 연도 무작위+재보정": "Shuffled years, recalibrated",
-    "C2r. 연도 무작위+양성률 맞춤+재보정": "Shuffled years, prevalence matched, recalibrated",
+    "P0. fixed model": "Fixed model (trained once, pre-2010)",
+    "P1. refit each year": "Annual retraining",
+    "P2. refit and recalibrate": "Annual retraining and recalibration",
+    "C1. year randomised": "Shuffled years",
+    "C2. year randomised + positive rate matched": "Shuffled years, prevalence matched",
+    "C1r. year randomised + recalibrated": "Shuffled years, recalibrated",
+    "C2r. year randomised + positive rate matched + recalibrated": "Shuffled years, prevalence matched, recalibrated",
 }
 _b = []
 _b.append(head("Dataset", "Design", "$n$", "ECE", "AUROC", "Calibration slope"))
@@ -3124,13 +3155,13 @@ for i, d in enumerate(DS):
         _b.append("\\midrule")
     first = True
     for arm in [
-        "P0. 고정 모델",
-        "P1. 해마다 재학습",
-        "P2. 재학습+재보정",
-        "C1. 연도 무작위",
-        "C2. 연도 무작위+양성률 맞춤",
-        "C1r. 연도 무작위+재보정",
-        "C2r. 연도 무작위+양성률 맞춤+재보정",
+        "P0. fixed model",
+        "P1. refit each year",
+        "P2. refit and recalibrate",
+        "C1. year randomised",
+        "C2. year randomised + positive rate matched",
+        "C1r. year randomised + recalibrated",
+        "C2r. year randomised + positive rate matched + recalibrated",
     ]:
         g = pq[(pq.dataset == d) & (pq.arm == arm)]
         if not len(g):
@@ -3153,7 +3184,7 @@ for i, d in enumerate(DS):
 _p2 = {d: float(pq[(pq.dataset == d) & pq.arm.str.startswith("P2")].ece.iloc[0]) for d in DS}
 _c2r = {d: float(pq[(pq.dataset == d) & pq.arm.str.startswith("C2r")].ece.mean()) for d in DS}
 _dl = {(r.dataset, str(r.arm)[:2]): r for _, r in pqd.iterrows()}
-# 정적 설계의 가장 엄한 대조군 배율 (§8 의 R3)
+# the strictest control ratio for the static design (R3 of §8)
 _pcR = cv("prevalence_control.csv")
 _r3rat = {
     d: float(
@@ -3161,7 +3192,7 @@ _r3rat = {
     )
     for d in DS
 }
-MAIN.table(
+SUPP.table(
     "Annual retraining with recalibration is the one remedy that works",
     "tab:prequential",
     "lP{2.5cm}cccc",
@@ -3202,7 +3233,7 @@ MAIN.table(
     ),
 )
 
-# ================================================================ S13 재학습 주기
+# ================================================================ S13 retraining interval
 rin = cv("retrain_interval.csv")
 rind = cv("retrain_interval_delta.csv")
 _b = []
@@ -3292,9 +3323,9 @@ SUPP.table(
     ),
 )
 
-# ================================================================ S 큐레이션 필터 2종
-# Methods 가 "제거한 화합물을 보충자료에 전부 싣는다" 고 적으므로 목록을
-# 실제로 싣는다. 두 파일 모두 src/make_filter_lists.py 가 만든다.
+# ================================================================ S two curation filters
+# Methods states that 'every removed compound is listed in the supplement', so the
+# lists are actually included. Both files are built by src/make_filter_lists.py.
 _cfg = cv("label_conflict_groups.csv")
 _b = []
 _b.append(head("Dataset", "InChIKey prefix", "Compound as listed", "Label"))
@@ -3365,14 +3396,14 @@ SUPP.table(
     ),
 )
 
-# ================================================================ 저장
+# ================================================================ save
 if not os.path.isdir(MAN):
     os.makedirs(MAN)
 _pm = os.path.join(MAN, "tables_main.tex")
 _ps = os.path.join(MAN, "tables_supp.tex")
 nm = MAIN.save(_pm, MAIN_ORDER)
 ns = SUPP.save(_ps, SUPP_ORDER)
-print("저장: %s" % _pm)
-print("  표 %d개 / %d 행" % (MAIN.n, nm))
-print("저장: %s" % _ps)
-print("  표 %d개 / %d 행" % (SUPP.n, ns))
+print("saved: %s" % _pm)
+print("  %d tables / %d rows" % (MAIN.n, nm))
+print("saved: %s" % _ps)
+print("  %d tables / %d rows" % (SUPP.n, ns))

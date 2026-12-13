@@ -1,16 +1,17 @@
-"""재실행 전후 결과 파일을 칸 단위로 비교한다 (2026-10-21).
+"""Compare result files cell by cell across a re-run (2026-10-21).
 
-왜 필요한가
------------
-verify9·verify10 은 "문서와 결과 파일이 맞는가" 를 본다. "어제 값과
-달라졌는가" 는 아무도 안 본다. 재실행이 결과를 다시 만들면 어떤 값이
-몇째 자리에서 움직였는지, 그리고 움직인 값이 본문 문장에 박혀 있는지를
-확인해야 한다. 소수 4자리에서 바뀐 칸만 보고서 수치에 영향을 준다.
+Why this is needed
+------------------
+verify9 and verify10 ask whether the document agrees with the result files.
+Nobody asks whether a value changed since yesterday. When a re-run rebuilds
+the results, what has to be known is which values moved, at which decimal, and
+whether a value that moved is written into the text. Only cells that move at
+the fourth decimal affect a reported number.
 
-쓰기
-----
+Usage
+-----
     python src/diff_results.py _backup/precision_20261020
-    python src/diff_results.py <백업디렉터리> --save   # _backup 에 CSV 로
+    python src/diff_results.py <backup dir> --save   # write a CSV to _backup
 """
 
 import os
@@ -33,7 +34,7 @@ def main():
     old_dir = os.path.join(ROOT, sys.argv[1])
     save = "--save" in sys.argv
     if not os.path.isdir(old_dir):
-        print("없는 디렉터리: %s" % old_dir)
+        print("no such directory: %s" % old_dir)
         raise SystemExit(2)
 
     rows = []
@@ -79,46 +80,43 @@ def main():
 
     d = pd.DataFrame(rows)
     print("=" * 78)
-    print("결과 파일 전후 비교   기준: %s" % sys.argv[1])
+    print("result files before and after   baseline: %s" % sys.argv[1])
     print("=" * 78)
-    print(
-        "공통 CSV %d개 / 새로 생긴 것 %d개 / 사라진 것 %d개"
-        % (len(news & olds), len(only_new), len(only_old))
-    )
+    print("%d CSVs in common / %d new / %d gone" % (len(news & olds), len(only_new), len(only_old)))
     if only_new:
-        print("  새로 생긴 것:", ", ".join(only_new))
+        print("  new:", ", ".join(only_new))
     if only_old:
-        print("  사라진 것:", ", ".join(only_old))
+        print("  gone:", ", ".join(only_old))
     if shape_diff:
-        print("  모양이 달라진 것 %d개:" % len(shape_diff))
+        print("  %d changed shape:" % len(shape_diff))
         for f, s1, s2 in shape_diff:
             print("    %-44s %s -> %s" % (f, s1, s2))
     if unreadable:
-        print("  읽지 못한 것:", unreadable)
+        print("  could not be read:", unreadable)
     if d.empty:
-        print("\n바뀐 칸 없음 — 모든 공통 파일이 비트 단위로 같다.")
+        print("\nno cell changed - every common file is identical bit for bit.")
         return
     n4 = int(d.changes_4dp.sum())
-    print("\n바뀐 칸 %d개   소수 4자리에서 바뀐 칸 %d개" % (len(d), n4))
-    print("\n파일별 (4자리 변동이 있는 것부터)")
+    print("\n%d cells changed   %d of them at the fourth decimal" % (len(d), n4))
+    print("\nby file (those with fourth-decimal movement first)")
     g = (
         d.groupby("file")
-        .agg(바뀐칸=("column", "size"), 네자리=("changes_4dp", "sum"), 최대차=("abs_diff", "max"))
-        .sort_values(["네자리", "최대차"], ascending=False)
+        .agg(changed=("column", "size"), at4dp=("changes_4dp", "sum"), maxdiff=("abs_diff", "max"))
+        .sort_values(["at4dp", "maxdiff"], ascending=False)
     )
     for f, r in g.iterrows():
         print(
-            "  %-44s 바뀐칸 %4d  4자리 %4d  최대차 %.2e"
-            % (f, int(r.바뀐칸), int(r.네자리), r.최대차)
+            "  %-44s changed %4d  4th dp %4d  max diff %.2e"
+            % (f, int(r.changed), int(r.at4dp), r.maxdiff)
         )
     if n4:
-        print("\n소수 4자리에서 바뀐 칸 (큰 것부터 40개)")
+        print("\ncells that moved at the fourth decimal (largest 40)")
         for _, r in d[d.changes_4dp].sort_values("abs_diff", ascending=False).head(40).iterrows():
             print("  %-34s %-46s %-14s %.6f -> %.6f" % (r.file, r.key, r.column, r.before, r.after))
     if save:
         out = os.path.join(ROOT, "_backup", "diff_%s.csv" % sys.argv[1].replace("/", "_"))
         d.to_csv(out, index=False)
-        print("\n기록: %s" % out)
+        print("\nwritten: %s" % out)
 
 
 if __name__ == "__main__":

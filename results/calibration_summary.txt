@@ -1,31 +1,31 @@
 ================================================================
-DILIrank (간독성)
+DILIrank (hepatotoxicity)
 ================================================================
-학습군 N=640, 양성 65.5% | 검증군 N=156, 양성 30.8%
+train N=640, positive 65.5% | held out N=156, positive 30.8%
 
-[핵심 지표]
-                              무작위       시간분할         차이
-  AUROC                    0.7419     0.6476    -0.0944   (높을수록 좋음)
-  Brier                    0.2112     0.4271    +0.2158   (낮을수록 좋음)
-  ECE                      0.1207     0.4384    +0.3177   (낮을수록 좋음)
-  MCE                      0.2945     0.6223    +0.3278   (낮을수록 좋음)
-  calib_slope              0.5342     0.2700    -0.2642   (1에 가까울수록 좋음)
-  calib_intercept          0.0526    -1.3130    -1.3656   (0에 가까울수록 좋음)
-  BalAcc@0.5               0.6692     0.5567    -0.1125   (높을수록 좋음)
-  MCC@0.5                  0.3506     0.1255    -0.2251   (높을수록 좋음)
+[headline measures]
+                           random time split difference
+  AUROC                    0.7419     0.6476    -0.0944   (higher is better)
+  Brier                    0.2112     0.4271    +0.2158   (lower is better)
+  ECE                      0.1207     0.4384    +0.3177   (lower is better)
+  MCE                      0.2945     0.6223    +0.3278   (lower is better)
+  calib_slope              0.5342     0.2700    -0.2642   (closer to 1 is better)
+  calib_intercept          0.0526    -1.3130    -1.3656   (closer to 0 is better)
+  BalAcc@0.5               0.6692     0.5567    -0.1125   (higher is better)
+  MCC@0.5                  0.3506     0.1255    -0.2251   (higher is better)
 
-[확률 치우침]
-  실제 유병률      무작위 0.579 | 시간분할 0.308
-  평균 예측확률    무작위 0.601 | 시간분할 0.732
-  치우침(예측-실제) 무작위 +0.022 | 시간분할 +0.424
+[probability bias]
+  observed prevalence  random 0.579 | time split 0.308
+  mean prediction      random 0.601 | time split 0.732
+  bias (pred - obs)    random +0.022 | time split +0.424
 
-[임계값 이동의 영향]
-  최적 임계값(Youden J): 0.920 (기본 0.5)
-  BalAcc  0.5에서 0.5567 -> 최적에서 0.6354 (+0.0787)
-  MCC     0.5에서 0.1255 -> 최적에서 0.2535 (+0.1281)
+[effect of the threshold shift]
+  optimal threshold (Youden's J): 0.920 (default 0.5)
+  BalAcc  at 0.5 0.5567 -> at the optimum 0.6354 (+0.0787)
+  MCC     at 0.5 0.1255 -> at the optimum 0.2535 (+0.1281)
 
-[신뢰도 구간별 보정 (시간분할)]
-  구간               n       예측       실제       격차
+[calibration by confidence band (time split)]
+  band             n predicted observed      gap
   0.0-0.1         12    0.039    0.083   +0.044
   0.1-0.2          4    0.163    0.000   -0.163
   0.2-0.3         10    0.270    0.200   -0.070
@@ -38,33 +38,33 @@ DILIrank (간독성)
   0.9-1.0         71    0.962    0.408   -0.553
 
 ================================================================
-DICTrank (심장독성)
+DICTrank (cardiotoxicity)
 ================================================================
-학습군 N=652, 양성 77.0% | 검증군 N=267, 양성 61.4%
+train N=652, positive 77.0% | held out N=267, positive 61.4%
 
-[핵심 지표]
-                              무작위       시간분할         차이
-  AUROC                    0.7080     0.6198    -0.0882   (높을수록 좋음)
-  Brier                    0.1945     0.3050    +0.1105   (낮을수록 좋음)
-  ECE                      0.1259     0.2702    +0.1443   (낮을수록 좋음)
-  MCE                      0.4714     0.5932    +0.1218   (낮을수록 좋음)
-  calib_slope              0.4326     0.2223    -0.2103   (1에 가까울수록 좋음)
-  calib_intercept          0.3264    -0.0849    -0.4113   (0에 가까울수록 좋음)
-  BalAcc@0.5               0.6017     0.5186    -0.0830   (높을수록 좋음)
-  MCC@0.5                  0.2397     0.0622    -0.1775   (높을수록 좋음)
+[headline measures]
+                           random time split difference
+  AUROC                    0.7080     0.6198    -0.0882   (higher is better)
+  Brier                    0.1945     0.3050    +0.1105   (lower is better)
+  ECE                      0.1259     0.2702    +0.1443   (lower is better)
+  MCE                      0.4714     0.5932    +0.1218   (lower is better)
+  calib_slope              0.4326     0.2223    -0.2103   (closer to 1 is better)
+  calib_intercept          0.3264    -0.0849    -0.4113   (closer to 0 is better)
+  BalAcc@0.5               0.6017     0.5186    -0.0830   (higher is better)
+  MCC@0.5                  0.2397     0.0622    -0.1775   (higher is better)
 
-[확률 치우침]
-  실제 유병률      무작위 0.728 | 시간분할 0.614
-  평균 예측확률    무작위 0.768 | 시간분할 0.845
-  치우침(예측-실제) 무작위 +0.040 | 시간분할 +0.231
+[probability bias]
+  observed prevalence  random 0.728 | time split 0.614
+  mean prediction      random 0.768 | time split 0.845
+  bias (pred - obs)    random +0.040 | time split +0.231
 
-[임계값 이동의 영향]
-  최적 임계값(Youden J): 0.940 (기본 0.5)
-  BalAcc  0.5에서 0.5186 -> 최적에서 0.6014 (+0.0828)
-  MCC     0.5에서 0.0622 -> 최적에서 0.1980 (+0.1358)
+[effect of the threshold shift]
+  optimal threshold (Youden's J): 0.940 (default 0.5)
+  BalAcc  at 0.5 0.5186 -> at the optimum 0.6014 (+0.0828)
+  MCC     at 0.5 0.0622 -> at the optimum 0.1980 (+0.1358)
 
-[신뢰도 구간별 보정 (시간분할)]
-  구간               n       예측       실제       격차
+[calibration by confidence band (time split)]
+  band             n predicted observed      gap
   0.0-0.1          3    0.073    0.667   +0.593
   0.1-0.2          3    0.190    0.667   +0.476
   0.2-0.3          5    0.248    0.400   +0.152
@@ -77,17 +77,17 @@ DICTrank (심장독성)
   0.9-1.0        156    0.966    0.679   -0.286
 
 ================================================================
-종합
+summary
 ================================================================
 
-DILIrank (간독성)
-  AUROC 저하     0.742 -> 0.648 (-0.094)
-  ECE 악화       0.121 -> 0.438 (+0.318, 3.6배)
-  보정기울기     0.534 -> 0.270
-  MCC@0.5 저하   0.351 -> 0.125 (-0.225)
+DILIrank (hepatotoxicity)
+  AUROC falls        0.742 -> 0.648 (-0.094)
+  ECE worsens        0.121 -> 0.438 (+0.318, 3.6x)
+  calibration slope  0.534 -> 0.270
+  MCC@0.5 falls      0.351 -> 0.125 (-0.225)
 
-DICTrank (심장독성)
-  AUROC 저하     0.708 -> 0.620 (-0.088)
-  ECE 악화       0.126 -> 0.270 (+0.144, 2.1배)
-  보정기울기     0.433 -> 0.222
-  MCC@0.5 저하   0.240 -> 0.062 (-0.178)
+DICTrank (cardiotoxicity)
+  AUROC falls        0.708 -> 0.620 (-0.088)
+  ECE worsens        0.126 -> 0.270 (+0.144, 2.1x)
+  calibration slope  0.433 -> 0.222
+  MCC@0.5 falls      0.240 -> 0.062 (-0.178)

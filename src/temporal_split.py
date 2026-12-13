@@ -1,18 +1,19 @@
 """
-DILIrank 2.0 시간분할 실험
+DILIrank 2.0 time-split experiment.
 
-핵심 질문: 2009년 이전 승인약으로 학습한 모델이
-           2010년 이후 신규 승인약을 얼마나 예측하는가?
+The question: how well does a model trained on drugs approved up to 2009
+              predict drugs newly approved from 2010?
 
-교란 통제: 학습군 양성 65% vs 검증군 양성 31%로 클래스 비율이 역전되므로
-           (a) AUROC를 주지표로 사용 (유병률 불변)
-           (b) 검증군을 학습군 비율에 맞춰 재표집한 결과 병기
-           (c) 무작위 분할을 동일 크기·동일 비율로 맞춘 대조군 추가
+Confounders controlled: the class balance reverses between the training set
+              (65% positive) and the held-out set (31% positive), so
+              (a) AUROC is the primary measure, being prevalence-invariant
+              (b) the held-out set is also resampled to the training rate
+              (c) a random-split control is matched on size and on rate
 
-사용법:
+Usage:
     python src/temporal_split.py
 
-출력:
+Output:
     results/temporal_results.csv
     results/temporal_detail.csv
 """
@@ -42,9 +43,9 @@ RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
 SEED = 42
-CUTOFF = 2010  # 2010년 이후 = 검증군
+CUTOFF = 2010  # 2010 onwards = the held-out set
 N_BOOT = 1000
-N_REPEAT = 20  # 재표집·무작위 대조 반복 횟수
+N_REPEAT = 20  # repeats for the resampling and the random control
 
 rng = np.random.default_rng(SEED)
 
@@ -94,7 +95,7 @@ def evaluate(y, p, thr=0.5):
 
 
 def boot_ci(y, p, n=N_BOOT):
-    """AUROC 부트스트랩 95% 신뢰구간."""
+    """Bootstrap 95% confidence interval for AUROC."""
     vals = []
     idx = np.arange(len(y))
     for _ in range(n):
@@ -106,7 +107,7 @@ def boot_ci(y, p, n=N_BOOT):
 
 
 def tanimoto_stats(train_smi, test_smi):
-    """검증군 각 분자의 학습군 최근접 유사도."""
+    """Nearest-neighbour similarity to the training set for each held-out molecule."""
     tr = [AllChem.GetMorganFingerprintAsBitVect(Chem.MolFromSmiles(s), 2, 2048) for s in train_smi]
     out = []
     for s in test_smi:
@@ -120,7 +121,7 @@ def main():
     df = df.dropna(subset=["approval_year", "y", "smiles"]).copy()
     df["approval_year"] = df["approval_year"].astype(int)
     df["y"] = df["y"].astype(int)
-    print(f"분석 대상: {len(df)}개 (승인연도·SMILES·라벨 모두 보유)\n")
+    print(f"compounds analysed: {len(df)} (approval year, SMILES and label all present)\n")
 
     X = featurize(df["smiles"].tolist())
     y = df["y"].values
@@ -131,13 +132,13 @@ def main():
     Xtr, ytr = X[tr_m], y[tr_m]
     Xte, yte = X[te_m], y[te_m]
 
-    print(f"학습군 (~{CUTOFF-1}): N={len(ytr)}, 양성 {ytr.mean():.1%}")
-    print(f"검증군 ({CUTOFF}~): N={len(yte)}, 양성 {yte.mean():.1%}\n")
+    print(f"train (to {CUTOFF-1}): N={len(ytr)}, positive {ytr.mean():.1%}")
+    print(f"held out ({CUTOFF} on): N={len(yte)}, positive {yte.mean():.1%}\n")
 
     rows = []
 
-    # ---------------------------------------------------- 1. 시간분할 (주실험)
-    print("--- 1. 시간분할 ---")
+    # ---------------------------------------------------- 1. time split (the main run)
+    print("--- 1. time split ---")
     model = make_model().fit(Xtr, ytr)
     prob = model.predict_proba(Xte)[:, 1]
     r = evaluate(yte, prob)
@@ -155,8 +156,8 @@ def main():
         }
     )
 
-    # -------------------------------- 2. 검증군 비율 맞춤 재표집 (교란 통제)
-    print(f"\n--- 2. 검증군을 학습군 비율({ytr.mean():.1%})로 재표집 ---")
+    # -------------------------------- 2. held-out set resampled to the training rate
+    print(f"\n--- 2. held-out set resampled to the training rate ({ytr.mean():.1%}) ---")
     pos_i = np.where(yte == 1)[0]
     neg_i = np.where(yte == 0)[0]
     target = ytr.mean()
@@ -171,7 +172,7 @@ def main():
         s = {k: np.std([a[k] for a in accs]) for k in accs[0]}
         print(
             f"  AUROC {m['AUROC']:.3f} ± {s['AUROC']:.3f}  "
-            f"(n={n_pos + n_neg_needed}, 양성 {target:.1%})"
+            f"(n={n_pos + n_neg_needed}, positive {target:.1%})"
         )
         print(f"  MCC   {m['MCC']:.3f} ± {s['MCC']:.3f} | BalAcc {m['BalAcc']:.3f}")
         rows.append(
@@ -185,10 +186,10 @@ def main():
             }
         )
     else:
-        print("  음성 표본 부족으로 생략")
+        print("  too few negatives, skipped")
 
-    # ------------------------- 3. 무작위 대조군 (시간분할과 동일 크기)
-    print(f"\n--- 3. 무작위 분할 대조군 (동일 크기 n={len(yte)}, {N_REPEAT}회) ---")
+    # ------------------------- 3. random control (the same size as the time split)
+    print(f"\n--- 3. random-split control (same size n={len(yte)}, {N_REPEAT} repeats) ---")
     accs = []
     for i in range(N_REPEAT):
         r_ = np.random.default_rng(SEED + i)
@@ -214,18 +215,20 @@ def main():
         }
     )
 
-    # ---------------------------------------------------- 4. 화학공간 이동 진단
-    print("\n--- 4. 화학공간 이동 진단 ---")
+    # ---------------------------------------------------- 4. chemical-space shift
+    print("\n--- 4. chemical-space shift ---")
     sim = tanimoto_stats(df.loc[tr_m, "smiles"].tolist(), df.loc[te_m, "smiles"].tolist())
     print(
-        f"  검증군의 학습군 최근접 Tanimoto: 중앙값 {np.median(sim):.3f}, " f"평균 {sim.mean():.3f}"
+        f"  nearest-neighbour Tanimoto to the training set: median {np.median(sim):.3f}, "
+        f"mean {sim.mean():.3f}"
     )
     print(
-        f"  유사도 < 0.4 (외삽 영역): {(sim < 0.4).sum()}/{len(sim)} " f"({(sim < 0.4).mean():.1%})"
+        f"  similarity < 0.4 (extrapolation): {(sim < 0.4).sum()}/{len(sim)} "
+        f"({(sim < 0.4).mean():.1%})"
     )
 
-    # 유사도 구간별 성능
-    print("\n  유사도 구간별 AUROC:")
+    # performance by similarity band
+    print("\n  AUROC by similarity band:")
     for lo_, hi_ in [(0, 0.3), (0.3, 0.4), (0.4, 0.6), (0.6, 1.01)]:
         m_ = (sim >= lo_) & (sim < hi_)
         if m_.sum() >= 20 and len(np.unique(yte[m_])) == 2:
@@ -234,9 +237,9 @@ def main():
                 f"AUROC {roc_auc_score(yte[m_], prob[m_]):.3f}"
             )
         elif m_.sum() > 0:
-            print(f"    [{lo_:.1f}-{hi_:.1f}) n={m_.sum():3d}  (표본 부족)")
+            print(f"    [{lo_:.1f}-{hi_:.1f}) n={m_.sum():3d}  (too few)")
 
-    # ---------------------------------------------------- 저장 및 요약
+    # ---------------------------------------------------- save and summarise
     out = pd.DataFrame(rows)
     out.to_csv(RES / "temporal_results.csv", index=False)
 
@@ -246,21 +249,24 @@ def main():
     det.to_csv(RES / "temporal_detail.csv", index=False)
 
     print("\n" + "=" * 58)
-    print("핵심 비교")
+    print("the comparison that matters")
     print("=" * 58)
     t = out[out.setting == "temporal"].iloc[0]
     rnd = out[out.setting == "random_matched"].iloc[0]
-    print(f"  무작위 분할  AUROC {rnd['AUROC']:.3f}")
+    print(f"  random split  AUROC {rnd['AUROC']:.3f}")
     print(
-        f"  시간분할     AUROC {t['AUROC']:.3f}  " f"[CI {t['auroc_lo']:.3f}-{t['auroc_hi']:.3f}]"
+        f"  time split    AUROC {t['AUROC']:.3f}  " f"[CI {t['auroc_lo']:.3f}-{t['auroc_hi']:.3f}]"
     )
-    print(f"  격차 (ΔAUROC)      {rnd['AUROC'] - t['AUROC']:+.3f}")
+    print(f"  gap (dAUROC)        {rnd['AUROC'] - t['AUROC']:+.3f}")
     if "temporal_rebalanced" in set(out.setting):
         rb = out[out.setting == "temporal_rebalanced"].iloc[0]
-        print(f"\n  비율 보정 후 시간분할 AUROC {rb['AUROC']:.3f}")
-        print(f"  → 보정 전후 차이 {rb['AUROC'] - t['AUROC']:+.3f} " f"(클래스 비율 기여분)")
+        print(f"\n  time-split AUROC after matching the rate {rb['AUROC']:.3f}")
+        print(
+            f"  -> difference before and after {rb['AUROC'] - t['AUROC']:+.3f} "
+            f"(the part attributable to class balance)"
+        )
 
-    print(f"\n저장: {RES / 'temporal_results.csv'}")
+    print(f"\nsaved: {RES / 'temporal_results.csv'}")
     print(f"      {RES / 'temporal_detail.csv'}")
 
 

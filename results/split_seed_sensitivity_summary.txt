@@ -1,12 +1,12 @@
-분할 배정 시드 민감도 — 무작위 CV / 스캐폴드 CV
-모델 시드는 42 로 고정, 5-fold
+Sensitivity to the split-assignment seed - random CV / scaffold CV
+model seed fixed at 42, 5-fold
 
 ======================================================================================
-DILIrank   n=796   고유 스캐폴드 542 (단독 출현 455, 83.9%)
+DILIrank   n=796   distinct scaffolds 542 (455 seen once, 83.9%)
 ======================================================================================
 
-[A] 무작위 CV — StratifiedKFold 시드 10종
-        시드  AUROC(oof)   ECE(oof)      AUROC fold평균±SD        ECE fold평균±SD
+[A] random CV - StratifiedKFold over 10 seeds
+      seed  AUROC(oof)   ECE(oof)  AUROC fold mean+-SD    ECE fold mean+-SD
         42      0.7290     0.1180     0.7284±0.0200      0.1358±0.0111
          0      0.7299     0.1129     0.7323±0.0226      0.1339±0.0244
          1      0.7289     0.1030     0.7303±0.0132      0.1252±0.0156
@@ -18,11 +18,11 @@ DILIrank   n=796   고유 스캐폴드 542 (단독 출현 455, 83.9%)
        777      0.7249     0.1190     0.7237±0.0251      0.1383±0.0206
       2024      0.7446     0.0932     0.7445±0.0389      0.1088±0.0248
 
-[B1] 스캐폴드 CV — 결정론적 그리디 (baseline_cv.py 현재 방식)
+[B1] scaffold CV - deterministic greedy (the current baseline_cv.py)
     AUROC(oof) 0.7299  ECE(oof) 0.1085  AUROC fold 0.7306±0.0164  ECE fold 0.1299±0.0258
 
-[B2] 스캐폴드 CV — 그룹 순서 무작위화, 시드 10종
-        시드  AUROC(oof)   ECE(oof)      AUROC fold평균±SD        ECE fold평균±SD
+[B2] scaffold CV - group order randomised, 10 seeds
+      seed  AUROC(oof)   ECE(oof)  AUROC fold mean+-SD    ECE fold mean+-SD
         42      0.6868     0.1393     0.6842±0.0270      0.1659±0.0192
          0      0.7002     0.1255     0.7072±0.0247      0.1485±0.0541
          1      0.7301     0.1023     0.7311±0.0275      0.1391±0.0210
@@ -34,17 +34,17 @@ DILIrank   n=796   고유 스캐폴드 542 (단독 출현 455, 83.9%)
        777      0.7141     0.1199     0.7157±0.0315      0.1405±0.0201
       2024      0.7187     0.1056     0.7197±0.0328      0.1208±0.0273
 
-[요약] DILIrank
-    random_cv            AUROC 0.7288 (범위 0.7105-0.7479)  ECE 0.1101 (범위 0.0904-0.1224)
-    scaffold_cv_greedy   AUROC 0.7299 (범위 0.7299-0.7299)  ECE 0.1085 (범위 0.1085-0.1085)
-    scaffold_cv_random   AUROC 0.7091 (범위 0.6868-0.7301)  ECE 0.1167 (범위 0.1023-0.1393)
+[summary] DILIrank
+    random_cv            AUROC 0.7288 (range 0.7105-0.7479)  ECE 0.1101 (range 0.0904-0.1224)
+    scaffold_cv_greedy   AUROC 0.7299 (range 0.7299-0.7299)  ECE 0.1085 (range 0.1085-0.1085)
+    scaffold_cv_random   AUROC 0.7091 (range 0.6868-0.7301)  ECE 0.1167 (range 0.1023-0.1393)
 
 ======================================================================================
-DICTrank   n=919   고유 스캐폴드 638 (단독 출현 545, 85.4%)
+DICTrank   n=919   distinct scaffolds 638 (545 seen once, 85.4%)
 ======================================================================================
 
-[A] 무작위 CV — StratifiedKFold 시드 10종
-        시드  AUROC(oof)   ECE(oof)      AUROC fold평균±SD        ECE fold평균±SD
+[A] random CV - StratifiedKFold over 10 seeds
+      seed  AUROC(oof)   ECE(oof)  AUROC fold mean+-SD    ECE fold mean+-SD
         42      0.6974     0.1131     0.6992±0.0209      0.1292±0.0197
          0      0.7168     0.1116     0.7184±0.0313      0.1224±0.0192
          1      0.6918     0.1179     0.6964±0.0291      0.1349±0.0251
@@ -56,11 +56,11 @@ DICTrank   n=919   고유 스캐폴드 638 (단독 출현 545, 85.4%)
        777      0.6911     0.1286     0.6906±0.0409      0.1389±0.0263
       2024      0.6761     0.1434     0.6779±0.0222      0.1480±0.0198
 
-[B1] 스캐폴드 CV — 결정론적 그리디 (baseline_cv.py 현재 방식)
+[B1] scaffold CV - deterministic greedy (the current baseline_cv.py)
     AUROC(oof) 0.6805  ECE(oof) 0.1219  AUROC fold 0.6775±0.0318  ECE fold 0.1362±0.0265
 
-[B2] 스캐폴드 CV — 그룹 순서 무작위화, 시드 10종
-        시드  AUROC(oof)   ECE(oof)      AUROC fold평균±SD        ECE fold평균±SD
+[B2] scaffold CV - group order randomised, 10 seeds
+      seed  AUROC(oof)   ECE(oof)  AUROC fold mean+-SD    ECE fold mean+-SD
         42      0.6557     0.1281     0.6582±0.0608      0.1532±0.0358
          0      0.6783     0.1104     0.6741±0.0465      0.1283±0.0206
          1      0.6763     0.1115     0.6717±0.0331      0.1192±0.0255
@@ -72,31 +72,31 @@ DICTrank   n=919   고유 스캐폴드 638 (단독 출현 545, 85.4%)
        777      0.6735     0.1112     0.6785±0.0505      0.1367±0.0290
       2024      0.6637     0.1289     0.6689±0.0361      0.1418±0.0355
 
-[요약] DICTrank
-    random_cv            AUROC 0.6971 (범위 0.6761-0.7168)  ECE 0.1190 (범위 0.1068-0.1434)
-    scaffold_cv_greedy   AUROC 0.6805 (범위 0.6805-0.6805)  ECE 0.1219 (범위 0.1219-0.1219)
-    scaffold_cv_random   AUROC 0.6753 (범위 0.6557-0.6856)  ECE 0.1148 (범위 0.1003-0.1289)
+[summary] DICTrank
+    random_cv            AUROC 0.6971 (range 0.6761-0.7168)  ECE 0.1190 (range 0.1068-0.1434)
+    scaffold_cv_greedy   AUROC 0.6805 (range 0.6805-0.6805)  ECE 0.1219 (range 0.1219-0.1219)
+    scaffold_cv_random   AUROC 0.6753 (range 0.6557-0.6856)  ECE 0.1148 (range 0.1003-0.1289)
 
 ======================================================================================
-판정
+verdict
 ======================================================================================
-§4 결론은 '스캐폴드 CV 의 ECE 가 무작위 CV 와 비슷하고, 둘 다
-시간분할보다 훨씬 낮다' 는 것이다. 아래 두 조건이 필요하다:
-  (1) 무작위 CV ECE 가 시드에 따라 크게 흔들리지 않아야 한다
-  (2) 스캐폴드 CV ECE 가 배정 방식(그리디 vs 무작위)에 따라
-      크게 흔들리지 않아야 한다
+The §4 conclusion is that scaffold CV gives an ECE close to random CV and
+that both sit far below the time split. Two things have to hold:
+  (1) random CV ECE must not move much with the seed
+  (2) scaffold CV ECE must not move much with the assignment method
+      (greedy against randomised)
 
 DILIrank
-  무작위 CV ECE          0.1101 (범위 0.0904-0.1224, 폭 0.0319)
-  스캐폴드 CV ECE 그리디   0.1085
-  스캐폴드 CV ECE 무작위배정 0.1167 (범위 0.1023-0.1393, 폭 0.0370)
-  => 두 분할의 ECE 차이 0.0066
+  random CV ECE            0.1101 (range 0.0904-0.1224, spread 0.0319)
+  scaffold CV ECE greedy     0.1085
+  scaffold CV ECE randomised 0.1167 (range 0.1023-0.1393, spread 0.0370)
+  => difference in ECE between the two splits 0.0066
 
 DICTrank
-  무작위 CV ECE          0.1190 (범위 0.1068-0.1434, 폭 0.0366)
-  스캐폴드 CV ECE 그리디   0.1219
-  스캐폴드 CV ECE 무작위배정 0.1148 (범위 0.1003-0.1289, 폭 0.0286)
-  => 두 분할의 ECE 차이 0.0042
+  random CV ECE            0.1190 (range 0.1068-0.1434, spread 0.0366)
+  scaffold CV ECE greedy     0.1219
+  scaffold CV ECE randomised 0.1148 (range 0.1003-0.1289, spread 0.0286)
+  => difference in ECE between the two splits 0.0042
 
-이 차이가 시간분할 ECE(DILIrank 0.4384 / DICTrank 0.2702) 와의
-간격보다 훨씬 작으면 §4 결론이 배정 방식에 의존하지 않는다.
+If that difference is far smaller than the gap to the time-split ECE
+(DILIrank 0.4384 / DICTrank 0.2702), the §4 conclusion does not depend on the assignment.

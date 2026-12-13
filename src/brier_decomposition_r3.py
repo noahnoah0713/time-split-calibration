@@ -1,28 +1,32 @@
 """
-[보완 1] Brier Murphy 분해 — 유병률 맞춤 대조군(R3) 기준
+[supplementary 1] Murphy decomposition of the Brier score against the
+prevalence-matched control (R3).
 
-문제:
-  brier_decomposition.py 의 "보정 기여율"은 R1(맨 무작위) 대조군 위에서
+The problem:
+  The "calibration share" of brier_decomposition.py is computed over the R1
+  (plain random) control as
       share = d_reliability / (d_reliability + d_resolution)
-  로 계산된다. 이 식은 uncertainty 항을 분모에서 제외한다. 그런데
-  uncertainty = obar(1-obar) 는 검증군 양성률만으로 정해지고,
-  R1 의 양성률은 시간분할과 크게 다르다. 그 결과 Brier 악화 중
-  uncertainty 가 차지하는 몫이 작지 않다 (DICTrank 약 35%).
+  which leaves the uncertainty term out of the denominator. But
+  uncertainty = obar(1-obar) is fixed by the held-out positive rate alone, and
+  R1's positive rate differs greatly from the time split's. So uncertainty
+  takes a share of the loss in Brier that is not small (about 35% for
+  DICTrank).
 
-해결:
-  R3(학습·검증 양측 비율맞춤) 대조군은 검증군 양성률이 시간분할과 같으므로
-  d_uncertainty = 0 이 된다. R3 위에서 분해하면 2분할 기준과 3분할 기준의
-  기여율이 일치하고, 분모 선택 논쟁이 사라진다.
+The fix:
+  The R3 control matches the positive rate on both sides, so its held-out rate
+  equals the time split's and d_uncertainty = 0. Decomposing over R3 makes the
+  two-way and three-way shares agree, and the argument over the denominator
+  disappears.
 
-이 스크립트는 R1/R2/R3 세 대조군 모두에서 분해하고,
-  (A) 2분할 기준  rel/(rel+res)      <- 기존 보고 방식
-  (B) 3분할 기준  rel/ΔBrier          <- uncertainty 포함
-둘을 나란히 출력한다.
+This script decomposes over all three controls, R1, R2 and R3, and prints
+  (A) two-way    rel/(rel+res)     <- the share as reported so far
+  (B) three-way  rel/dBrier        <- uncertainty included
+side by side.
 
-사용법:
+Usage:
     python src/brier_decomposition_r3.py [--reps N]
 
-출력:
+Output:
     results/brier_decomposition_r3.csv
     results/brier_decomposition_r3_summary.txt
 """
@@ -41,13 +45,13 @@ import _shared as S  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 PROC, RES = ROOT / "data" / "processed", ROOT / "results"
 RES.mkdir(exist_ok=True)
-N_REP_DEFAULT = 200  # prevalence_control.py 와 동일
+N_REP_DEFAULT = 200  # as in prevalence_control.py
 log = S.Log()
 
 CONFIGS = [
-    ("R1. 무작위 (표준)", False, False),
-    ("R2. 무작위 + 검증군 비율맞춤", True, False),
-    ("R3. 무작위 + 학습·검증 비율맞춤", True, True),
+    ("R1. random (standard)", False, False),
+    ("R2. random + held-out rate matched", True, False),
+    ("R3. random + train and held-out rates matched", True, True),
 ]
 
 
@@ -60,22 +64,22 @@ def run(name, path, n_rep):
     rate_t, rate_tr = float(y[te].mean()), float(y[tr].mean())
 
     log("=" * 74)
-    log(f"{name}   학습 {tr.sum()} / 검증 {n_test}")
-    log(f"  시간분할 양성률 {rate_t:.4f}  학습군 양성률 {rate_tr:.4f}")
+    log(f"{name}   train {tr.sum()} / held-out {n_test}")
+    log(f"  time-split positive rate {rate_t:.4f}  training positive rate {rate_tr:.4f}")
     log("=" * 74)
 
-    # ---------------------------------------------------- 시간분할
+    # ---------------------------------------------------- time split
     m = S.make_model().fit(X[tr], y[tr])
     p_t = m.predict_proba(X[te])[:, 1]
     yte = y[te]
     dt = S.decompose(yte, p_t)
     auc_t, ece_t = roc_auc_score(yte, p_t), S.ece(yte, p_t)
-    log(f"\n[T] 시간분할  AUROC {auc_t:.4f}  ECE {ece_t:.4f}")
+    log(f"\n[T] time split  AUROC {auc_t:.4f}  ECE {ece_t:.4f}")
     log(
         f"    reliability {dt['reliability']:.4f}  "
         f"resolution {dt['resolution']:.4f}  "
         f"uncertainty {dt['uncertainty']:.4f}  "
-        f"Brier(근사) {dt['brier_approx']:.4f}"
+        f"Brier (approx) {dt['brier_approx']:.4f}"
     )
 
     rows = []
@@ -106,7 +110,9 @@ def run(name, path, n_rep):
 
         mean = {k: float(np.mean(v)) for k, v in acc.items()}
         d_rel = dt["reliability"] - mean["reliability"]
-        d_res = mean["resolution"] - dt["resolution"]  # 판별력 손실(양수면 악화)
+        d_res = (
+            mean["resolution"] - dt["resolution"]
+        )  # loss of discrimination (positive means worse)
         d_unc = dt["uncertainty"] - mean["uncertainty"]
         d_bs = dt["brier_approx"] - mean["brier_approx"]
 
@@ -116,36 +122,36 @@ def run(name, path, n_rep):
         share3_unc = 100 * d_unc / d_bs if d_bs else np.nan
 
         log(
-            f"\n[{tag}]  유효 {used}/{n_rep} 회, 평균 검증군 n={mean['N']:.0f}, "
-            f"양성률 {mean['obar']:.4f}"
+            f"\n[{tag}]  {used}/{n_rep} valid, mean held-out n={mean['N']:.0f}, "
+            f"positive rate {mean['obar']:.4f}"
         )
         log(
-            f"    무작위 평균:  rel {mean['reliability']:.4f}  "
+            f"    random mean:  rel {mean['reliability']:.4f}  "
             f"res {mean['resolution']:.4f}  unc {mean['uncertainty']:.4f}  "
             f"Brier {mean['brier_approx']:.4f}"
         )
-        log("    차이(시간분할 − 무작위):")
+        log("    difference (time split - random):")
         log(f"      Δreliability  {d_rel:+.4f}")
-        log(f"      Δresolution   {d_res:+.4f}   (손실 방향을 양수로)")
-        log(f"      Δuncertainty  {d_unc:+.4f}   <-- R3 에서 0 이어야 한다")
+        log(f"      dresolution   {d_res:+.4f}   (loss taken as positive)")
+        log(f"      duncertainty  {d_unc:+.4f}   <-- has to be 0 under R3")
         log(f"      ΔBrier        {d_bs:+.4f}")
         log(
-            f"    (A) 2분할 기준  보정 {share2:5.1f}%  판별력 {100-share2:5.1f}%"
-            "      <- 기존 보고 방식"
+            f"    (A) two-way    calibration {share2:5.1f}%  discrimination {100-share2:5.1f}%"
+            "      <- the share as reported so far"
         )
         log(
-            f"    (B) 3분할 기준  보정 {share3_rel:5.1f}%  "
-            f"판별력 {share3_res:5.1f}%  불확실성 {share3_unc:5.1f}%"
+            f"    (B) three-way  calibration {share3_rel:5.1f}%  "
+            f"discrimination {share3_res:5.1f}%  uncertainty {share3_unc:5.1f}%"
         )
         if abs(d_unc) < 5e-4:
             log(
-                "    => Δuncertainty ≈ 0 이므로 (A) 와 (B) 가 일치한다. "
-                "분모 선택이 결론을 바꾸지 않는다."
+                "    => duncertainty is about 0, so (A) and (B) agree. "
+                "The choice of denominator does not change the conclusion."
             )
         else:
             log(
-                f"    => Δuncertainty 가 0 이 아니므로 (A) 는 ΔBrier 의 "
-                f"{100-abs(share3_unc):.0f}% 안에서만 계산된 비율이다."
+                f"    => duncertainty is not 0, so (A) is a share computed within only "
+                f"{100-abs(share3_unc):.0f}% of dBrier."
             )
 
         rows.append(
@@ -188,8 +194,8 @@ def main():
     ap.add_argument("--reps", type=int, default=N_REP_DEFAULT)
     a = ap.parse_args()
 
-    log("Brier Murphy 분해 — 대조군별 비교 (R1 / R2 / R3)")
-    log(f"반복 {a.reps}회, seed {S.SEED}, 절단 {S.CUTOFF}, 구간 {S.N_BINS}\n")
+    log("Murphy decomposition of the Brier score - by control (R1 / R2 / R3)")
+    log(f"{a.reps} repeats, seed {S.SEED}, cut-off {S.CUTOFF}, {S.N_BINS} bins\n")
 
     out = []
     for nm, fn in S.DATASETS:
@@ -197,15 +203,18 @@ def main():
         if p.exists():
             out.append(run(nm, p, a.reps))
     if not out:
-        log("데이터 없음")
+        log("no data")
         return
     df = pd.concat(out, ignore_index=True)
     df.to_csv(RES / "brier_decomposition_r3.csv", index=False)
 
     log("=" * 74)
-    log("종합 — 대조군 선택이 보정 기여율에 미치는 영향")
+    log("summary - what the choice of control does to the calibration share")
     log("=" * 74)
-    log(f"{'데이터셋':10s} {'대조군':30s} {'Δunc':>8s} " f"{'(A)2분할':>9s} {'(B)3분할':>9s}")
+    log(
+        f"{'dataset':10s} {'control':30s} {'dunc':>8s} "
+        f"{'(A) two-way':>9s} {'(B) three-way':>9s}"
+    )
     log("-" * 74)
     for _, r in df.iterrows():
         log(
@@ -213,11 +222,13 @@ def main():
             f"{r.share2_reliability:8.1f}% {r.share3_reliability:8.1f}%"
         )
     log("")
-    log("R3 행에서 Δunc ≈ 0 이고 (A) ≈ (B) 이면, 보고할 기여율은 R3 값이다.")
-    log("R1 의 (A) 와 (B) 차이가 크다는 사실 자체가 대조군 선택의 중요성을 보여준다.")
+    log("Where the R3 row has dunc about 0 and (A) about (B), the share to report is the R3 value.")
+    log(
+        "That (A) and (B) differ so much under R1 is itself the argument for choosing the control carefully."
+    )
 
     log.save(RES / "brier_decomposition_r3_summary.txt")
-    print(f"\n저장: {RES/'brier_decomposition_r3.csv'}")
+    print(f"\nsaved: {RES/'brier_decomposition_r3.csv'}")
     print(f"      {RES/'brier_decomposition_r3_summary.txt'}")
 
 

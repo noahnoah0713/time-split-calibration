@@ -1,50 +1,55 @@
-"""얼마나 자주 다시 학습해야 하는가 — 재학습 주기 용량반응.
+"""How often does the model have to be refitted - a dose-response on the interval.
 
-왜 필요한가
-----------
-§34 는 "해마다 재학습하고 해마다 재보정하면 보정이 유의하게 개선된다" 를
-보였다. 거기서 바로 두 가지가 따라 나온다.
+Why this is needed
+------------------
+§34 showed that refitting and recalibrating every year improves calibration
+significantly. Two things follow immediately.
 
-  (1) 심사자: 그 개선이 특정 일정(해마다)의 우연이 아닌가.
-  (2) 실무자: 그러면 얼마나 자주 해야 하는가.
+  (1) The referee: is that improvement an accident of one particular
+      schedule (yearly)?
+  (2) The practitioner: then how often does it have to be done?
 
-둘 다 같은 실험으로 답한다. 재학습 주기를 1·2·3·5년과 '하지 않음'(고정
-모델)으로 늘어놓고 보정오차가 주기에 따라 어떻게 움직이는지 본다. 단일
-대조가 아니라 용량반응이 나오면 §34 의 결론이 훨씬 세진다.
+One experiment answers both. Refitting intervals of 1, 2, 3 and 5 years and
+'never' (the fixed model) are laid out and the calibration error is read
+against the interval. A dose-response rather than a single contrast makes
+the conclusion of §34 much stronger.
 
-왜 검정력이 떨어지지 않는가
--------------------------
-주기를 늘려도 평가집합은 그대로다. 주기가 2년이면 모델이 최대 1년 묵은
-상태로 예측하는 것이고, 평가 대상 분자는 검증군 전부(%d / %d개)로 같다.
-그래서 모든 주기가 같은 분자에서 짝지어 비교된다. (처음에는 주기를
-늘리면 구간이 못 쓸 만큼 넓어질 것이라고 판단했는데 틀렸다 — 평가집합이
-줄어드는 설계로 잘못 생각한 것이다. 2026-10-20)
+Why the power does not drop
+---------------------------
+A longer interval does not change the evaluation set. At an interval of two
+years the model predicts while up to one year stale, and the compounds
+evaluated are the whole held-out set, the same throughout. So every interval
+is compared on the same compounds, pairwise. (The first judgement was that a
+longer interval would widen the intervals beyond use; that was wrong, and
+came from imagining a design where the evaluation set shrinks. 2026-10-20)
 
-설계
-----
-주기 k 에 대해 재학습 시점은 CUTOFF, CUTOFF+k, CUTOFF+2k, ... 이고, 승인연도
-Y 인 분자는 Y 이하의 가장 최근 재학습 시점에 만들어진 모델이 예측한다.
-그 모델의 학습창은 그 시점 이전에 승인된 분자 전부다. 따라서 모델이
-묵은 정도는 0~k-1년이고, 그 평균을 함께 적는다 — 주기가 아니라 묵은
-정도가 실제 설명변수다.
-
-팔마다 재보정 유무를 둔다. 재보정은 §34 의 P2 와 같다 — 재학습 시점마다
-학습창의 최근 25%% 로 Platt 을 다시 적합한다.
-
-판정에 표준오차를 쓴다
--------------------
-주기 k 대 주기 1 의 ECE 차를 같은 분자에서 부트스트랩해 구간을 낸다.
-점추정이 단조라는 것만으로 추세를 주장하지 않는다 — 1년과 5년의 차이가
-구간으로 0 을 제외해야 "주기가 길면 나빠진다" 를 쓴다.
-
-사용법
+Design
 ------
+For an interval k the refits happen at CUTOFF, CUTOFF+k, CUTOFF+2k, ..., and
+a compound approved in year Y is predicted by the model built at the most
+recent refit at or before Y. That model's training window is every compound
+approved before that point. The model is therefore 0 to k-1 years stale, and
+the mean staleness is reported with it - staleness, not the interval, is the
+real explanatory variable.
+
+Each arm comes with and without recalibration. Recalibration is P2 of §34:
+at each refit, Platt is fitted again on the most recent 25% of the window.
+
+Standard errors decide the verdict
+----------------------------------
+The ECE difference between interval k and interval 1 is bootstrapped on the
+same compounds. A monotone set of point estimates is not enough to claim a
+trend - the interval between 1 and 5 years has to exclude 0 before 'a longer
+interval is worse' can be written.
+
+Usage
+-----
     python src/retrain_interval.py
     python src/retrain_interval.py --intervals 1,2,3,5
     python src/retrain_interval.py --judge-only
 
-출력
-----
+Output
+------
     results/retrain_interval.csv
     results/retrain_interval_pred.csv
     results/retrain_interval_summary.txt
@@ -118,7 +123,7 @@ def metrics(y, p):
 
 
 def fit_at(X, y, yr, T, recal):
-    """승인연도 < T 인 분자로 학습한 예측함수. recal 이면 창 내부 Platt 까지."""
+    """A predictor fitted on the compounds with approval_year < T; with recal, Platt inside the window too."""
     tr = np.where(yr < T)[0]
     if len(tr) < MIN_FIT or len(np.unique(y[tr])) < 2:
         return None
@@ -137,7 +142,7 @@ def fit_at(X, y, yr, T, recal):
 
 
 def run_interval(X, y, yr, years, k, recal):
-    """주기 k. 반환: (예측, 인덱스, 묵은 햇수, 재학습 횟수)."""
+    """Interval k. Returns (predictions, indices, years stale, number of refits)."""
     refits = list(range(S.CUTOFF, max(years) + 1, k)) if k > 0 else [S.CUTOFF]
     cache, ps, idxs, age, used = {}, [], [], [], 0
     for T in years:
@@ -185,13 +190,22 @@ def run(name, fn, ks):
 
     log("=" * 122)
     log(
-        "%s   검증 연도 %d개 (%d–%d), 평가 분자 %d개 — 주기와 무관하게 같은 집합"
+        "%s   %d evaluation years (%d-%d), %d compounds evaluated - the same set at every interval"
         % (name, len(years), years[0], years[-1], len(post))
     )
     log("=" * 122)
     log(
         "%-16s %-7s %7s %8s %8s %8s %9s %9s"
-        % ("주기", "재보정", "재학습", "평균 묵은햇수", "ECE", "AUROC", "보정기울기", "평균예측")
+        % (
+            "interval",
+            "recal",
+            "refits",
+            "mean staleness",
+            "ECE",
+            "AUROC",
+            "calib slope",
+            "mean pred",
+        )
     )
     log("-" * 122)
 
@@ -201,13 +215,13 @@ def run(name, fn, ks):
             p, idx, age, used = run_interval(X, y, yr, years, k, recal)
             if len(idx) == 0:
                 continue
-            tag = ("%d년마다" % k) if k > 0 else "하지 않음(고정)"
+            tag = ("every %d years" % k) if k > 0 else "never (fixed)"
             m = metrics(y[idx], p)
             log(
                 "%-16s %-7s %7d %8.2f %8.4f %8.4f %9.4f %9.4f"
                 % (
                     tag,
-                    "예" if recal else "아니오",
+                    "yes" if recal else "no",
                     used,
                     float(age.mean()),
                     m["ece"],
@@ -228,13 +242,13 @@ def run(name, fn, ks):
                 )
             )
             preds[(k, recal)] = (idx, p)
-            progress("%s k=%d recal=%s 완료" % (name, k, recal))
+            progress("%s k=%d recal=%s done" % (name, k, recal))
         log("-" * 122)
-    # 예측 저장 — 짝지은 비교는 같은 분자에서 한다
+    # the predictions are stored - the paired comparison is made on the same compounds
     base_idx = preds[(ks[0], False)][0]
     d = {"dataset": name, "idx": base_idx, "year": yr[base_idx], "y": y[base_idx]}
     for (k, rc), (idx, p) in preds.items():
-        assert np.array_equal(idx, base_idx), "주기 %d 의 평가 분자가 다르다" % k
+        assert np.array_equal(idx, base_idx), "the compounds evaluated at interval %d differ" % k
         d["p_k%d_%s" % (k, "recal" if rc else "raw")] = p
     pd.DataFrame(d).to_csv(PRED, mode="a", header=not os.path.exists(PRED), index=False)
     log("")
@@ -243,16 +257,18 @@ def run(name, fn, ks):
 
 def judge(ks):
     if not os.path.exists(OUT):
-        log("계산된 결과가 없다 — 중단한다.")
+        log("nothing was computed - stopping.")
         return
     d = pd.read_csv(OUT)
     pr = pd.read_csv(PRED)
     drows = []
     log("=" * 122)
-    log("판정 — 주기 1년을 기준으로 한 짝지은 ΔECE")
+    log("verdict - paired dECE against an interval of one year")
     log("=" * 122)
-    log("[읽는 법] 점추정이 단조라는 것만으로 추세를 주장하지 않는다. 1년과 가장 긴")
-    log("          주기의 차이가 구간으로 0 을 제외해야 '주기가 길면 나빠진다' 를 쓴다.")
+    log("[how to read] A monotone set of point estimates is not a trend. The difference")
+    log(
+        "              between one year and the longest interval has to exclude 0 before 'a longer interval is worse' is written."
+    )
     log("")
     for ds in d.dataset.unique():
         q = pr[pr.dataset == ds]
@@ -262,8 +278,8 @@ def judge(ks):
             b = "p_k%d_%s" % (ks[0], sfx)
             if b not in q.columns:
                 continue
-            log("  %s — 재보정 %s" % (ds, "있음" if rc else "없음"))
-            log("    %-16s %9s %-22s %s" % ("주기", "ΔECE", "95% CI", "판정"))
+            log("  %s - recalibration %s" % (ds, "on" if rc else "off"))
+            log("    %-16s %9s %-22s %s" % ("interval", "ΔECE", "95% CI", "verdict"))
             res = {}
             for k in ks[1:]:
                 c = "p_k%d_%s" % (k, sfx)
@@ -271,7 +287,7 @@ def judge(ks):
                     continue
                 m, lo, hi = paired_delta(q.y.values, q[c].values, q[b].values)
                 res[k] = (m, lo, hi)
-                # 보고서가 산문을 파싱하지 않도록 CSV 로 남긴다.
+                # written to CSV so the report does not have to parse prose.
                 _a = g[(g.interval == k) & (g.recal == rc)]
                 drows.append(
                     dict(
@@ -286,23 +302,31 @@ def judge(ks):
                         mean_age=(float(_a.mean_age.iloc[0]) if len(_a) else float("nan")),
                         n_refit=(int(_a.n_refit.iloc[0]) if len(_a) else 0),
                         verdict=(
-                            "1년보다 유의하게 나쁘다"
+                            "significantly worse than one year"
                             if lo > 0
-                            else "1년보다 유의하게 좋다" if hi < 0 else "1년과 구별되지 않는다"
+                            else (
+                                "significantly better than one year"
+                                if hi < 0
+                                else "not distinguishable from one year"
+                            )
                         ),
                     )
                 )
                 log(
                     "    %-16s %+9.4f [%+.4f, %+.4f] %s"
                     % (
-                        ("%d년마다" % k) if k > 0 else "하지 않음(고정)",
+                        ("every %d years" % k) if k > 0 else "never (fixed)",
                         m,
                         lo,
                         hi,
                         (
-                            "**1년보다 유의하게 나쁘다**"
+                            "**significantly worse than one year**"
                             if lo > 0
-                            else ("1년보다 유의하게 좋다" if hi < 0 else "1년과 구별되지 않는다")
+                            else (
+                                "significantly better than one year"
+                                if hi < 0
+                                else "not distinguishable from one year"
+                            )
                         ),
                     )
                 )
@@ -310,14 +334,15 @@ def judge(ks):
             if _long and max(_long) in res:
                 m, lo, hi = res[max(_long)]
                 log(
-                    "    → 가장 긴 주기(%d년)와 1년의 차이: %s"
+                    "    -> difference between the longest interval (%d years) and one year: %s"
                     % (
                         max(_long),
                         (
-                            "유의하다 — 주기가 길면 나빠진다"
+                            "significant - a longer interval is worse"
                             if lo > 0
                             else (
-                                "유의하지 않다 — **%d년까지는 1년과 구별되지 않는다**" % max(_long)
+                                "not significant - **up to %d years is not distinguishable from one**"
+                                % max(_long)
                             )
                         ),
                     )
@@ -325,16 +350,16 @@ def judge(ks):
             if 0 in res:
                 m, lo, hi = res[0]
                 log(
-                    "    → 고정 모델과 1년의 차이: %s (%+.4f [%+.4f, %+.4f])"
-                    % ("유의하다" if lo > 0 else "유의하지 않다", m, lo, hi)
+                    "    -> difference between the fixed model and one year: %s (%+.4f [%+.4f, %+.4f])"
+                    % ("significant" if lo > 0 else "not significant", m, lo, hi)
                 )
             log("")
-    # ---- §34 재현 확인: k=1 은 §34 의 P1·P2, k=0 은 P0 과 같아야 한다
+    # ---- reproducing §34: k=1 has to equal P1 and P2 of §34, and k=0 equal P0
     _p = os.path.join(RES, "prequential_retraining.csv")
     if os.path.exists(_p):
         pq = pd.read_csv(_p)
         log("=" * 122)
-        log("§34 재현 확인 (k=1 은 P1·P2, k=0(고정)은 P0 과 같은 절차다)")
+        log("reproducing §34 (k=1 is P1 and P2, k=0 (fixed) is the same procedure as P0)")
         log("=" * 122)
         worst = 0.0
         for ds in d.dataset.unique():
@@ -346,27 +371,27 @@ def judge(ks):
                 dif = abs(float(a9.ece.iloc[0]) - float(b9.ece.iloc[0]))
                 worst = max(worst, dif)
                 log(
-                    "  %s %-4s k=%d recal=%-5s  §34 %.6f  여기 %.6f  차 %.2e"
+                    "  %s %-4s k=%d recal=%-5s  §34 %.6f  here %.6f  difference %.2e"
                     % (ds, arm, k, str(rc), float(b9.ece.iloc[0]), float(a9.ece.iloc[0]), dif)
                 )
         log(
-            "  최대차 %.2e — %s"
+            "  largest difference %.2e - %s"
             % (
                 worst,
                 (
-                    "같다"
+                    "same"
                     if worst < 1e-9
                     else (
-                        "보고 자리수 안에서 같다 (부동소수 수준)"
+                        "same at the reported precision (floating-point level)"
                         if worst < 1e-4
-                        else "**다르다. 두 스크립트가 어긋났다**"
+                        else "**differs. The two scripts have drifted apart**"
                     )
                 ),
             )
         )
         log("")
     log("=" * 122)
-    log("요약")
+    log("summary")
     log("=" * 122)
     for ds in d.dataset.unique():
         g = d[(d.dataset == ds)]
@@ -375,7 +400,7 @@ def judge(ks):
             continue
         _o = gr.sort_values("mean_age")
         log(
-            "  %s (재보정 있음) — 묵은햇수 평균 %s 에서 ECE %s"
+            "  %s (with recalibration) - ECE %s at a mean staleness of %s"
             % (
                 ds,
                 " → ".join("%.2f" % v for v in _o.mean_age),
@@ -385,14 +410,16 @@ def judge(ks):
     log("")
     if drows:
         pd.DataFrame(drows).to_csv(DELTA, index=False)
-        log("저장: %s" % DELTA)
-    log("저장: %s" % OUT)
+        log("saved: %s" % DELTA)
+    log("saved: %s" % OUT)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--intervals", default="1,2,3,5,0", help="재학습 주기(년). 0 은 '하지 않음(고정 모델)'"
+        "--intervals",
+        default="1,2,3,5,0",
+        help="refitting interval in years. 0 means never (the fixed model)",
     )
     ap.add_argument("--fresh", action="store_true")
     ap.add_argument("--judge-only", action="store_true")
@@ -402,15 +429,17 @@ def main():
         for p in (OUT, PRED):
             if os.path.exists(p):
                 os.remove(p)
-    log("얼마나 자주 다시 학습해야 하는가 — 재학습 주기 용량반응")
+    log("How often does the model have to be refitted - a dose-response on the interval")
     log(
-        "주기 %s / 평가집합은 주기와 무관하게 같다. 시드 %d"
-        % (", ".join(("%d년" % k) if k else "고정" for k in ks), S.SEED)
+        "intervals %s / the evaluation set is the same at every interval. Seed %d"
+        % (", ".join(("%d years" % k) if k else "fixed" for k in ks), S.SEED)
     )
     log("")
     if not a.judge_only:
         if os.path.exists(OUT):
-            log("기존 결과를 지우고 다시 돈다 (주기 조합이 바뀌면 섞이면 안 된다).")
+            log(
+                "Existing results are deleted and recomputed (a changed set of intervals must not be mixed in)."
+            )
             for p in (OUT, PRED):
                 if os.path.exists(p):
                     os.remove(p)

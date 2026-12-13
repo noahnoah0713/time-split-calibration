@@ -1,16 +1,16 @@
-SMILES 이름-구조 매칭 검수
+SMILES name-to-structure audit
 ==========================================================================
-PubChem 캐시 2,482건 중 조회 실패 208건 (8.4%)
+208 of the 2,482 cached PubChem lookups failed (8.4%)
 
 ==========================================================================
-DILIrank   (구조 확보 860건)
+DILIrank   (860 with a structure)
 ==========================================================================
 
-[1] 서로 다른 이름이 같은 구조로 합쳐진 경우: 0건
+[1] different names collapsing onto one structure: 0
 
-[2] 서로 다른 이름이 같은 PubChem CID를 받은 경우: 0건
+[2] different names receiving the same PubChem CID: 0
 
-[4] 표준화 후 분자량 100 미만 또는 중원자 6개 미만: 6건
+[4] below 100 molecular weight or 6 heavy atoms after standardisation: 6
             compound  mw_std  heavy_std     smiles_std
 Sodium nitroprusside  26.018          2         [C-]#N
      Calcium acetate  59.044          4     CC(=O)[O-]
@@ -19,8 +19,8 @@ Sodium nitroprusside  26.018          2         [C-]#N
       Sodium lactate  89.070          6 CC(O)C(=O)[O-]
        Dalfampridine  94.117          7      Nc1ccncc1
 
-[5] 표준화로 골격이 바뀌었는데 이름에 염 표기가 없는 경우: 36건
-    (염·수화물이면 정상. 그 외면 조각 선택이 잘못됐을 수 있다)
+[5] skeleton changed by standardisation with no salt in the name: 36
+    (normal for a salt or hydrate; otherwise the fragment choice may be wrong)
                      compound   mw_std       skel_raw       skel_std
                 Aminophylline  180.167 FQPFAHBPWDRTLU ZFXYFBGIUFBOJW
                     Auranofin  363.364 AUJRCFUBUPVWSZ SFOZKJGZNOBSHF
@@ -59,19 +59,19 @@ Sodium nitroprusside  26.018          2         [C-]#N
 Trametinib dimethyl sulfoxide  615.403 OQUFJVRYDFIQBW LIRYPHYGHXZJBZ
                     Vitamin E  430.717 CXJUMRUCKLZKKB GVJHHUAWPYXKBD
 
-[6] PubChem CID 없음: 1건
+[6] no PubChem CID: 1
             compound
 Aminosalicylic acid 
 
 ==========================================================================
-DICTrank   (구조 확보 919건)
+DICTrank   (919 with a structure)
 ==========================================================================
 
-[1] 서로 다른 이름이 같은 구조로 합쳐진 경우: 0건
+[1] different names collapsing onto one structure: 0
 
-[2] 서로 다른 이름이 같은 PubChem CID를 받은 경우: 0건
+[2] different names receiving the same PubChem CID: 0
 
-[4] 표준화 후 분자량 100 미만 또는 중원자 6개 미만: 7건
+[4] below 100 molecular weight or 6 heavy atoms after standardisation: 7
             compound    mw_std  heavy_std  smiles_std
              ALCOHOL 46.069000          3         CCO
            Urea C-14 62.048242          4 N[14C](N)=O
@@ -81,8 +81,8 @@ ACETOHYDROXAMIC ACID 75.067000          5    CC(=O)NO
           Fomepizole 82.106000          6 Cc1cn[nH]c1
        DALFAMPRIDINE 94.117000          7   Nc1ccncc1
 
-[5] 표준화로 골격이 바뀌었는데 이름에 염 표기가 없는 경우: 38건
-    (염·수화물이면 정상. 그 외면 조각 선택이 잘못됐을 수 있다)
+[5] skeleton changed by standardisation with no salt in the name: 38
+    (normal for a salt or hydrate; otherwise the fragment choice may be wrong)
                               compound   mw_std       skel_raw       skel_std
                  ESTROGENS, CONJUGATED  349.428 VUCAHVBMSFIGAI JKKFKPJIXZFSSB
                PENTAMIDINE ISETHIONATE  340.427 YBVNFKZSMZGRAD XDRYMKDFEDOLFX
@@ -123,8 +123,8 @@ SAMARIUM SM-153 LEXIDRONAM PENTASODIUM  428.060 SZZACTGRBZTAKY NFDRPXJGHKJRLJ
                  CLOPIDOGREL BISULFATE  321.829 FDEODCTUSIWGLK GKTWGGQPFAXNFI
                         ISOSULFAN BLUE  543.687 NLUFDZBOHMOBOE YFKDCGWIINMRQY
 
-[6] PubChem CID 없음: 0건
+[6] no PubChem CID: 0
 
 ==========================================================================
-[3] 두 데이터셋 공통 이름 531건의 구조 일치 여부
-    불일치: 0건
+[3] structures of the 531 names present in both datasets
+    disagreeing: 0

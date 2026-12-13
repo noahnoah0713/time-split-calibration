@@ -1,28 +1,31 @@
-"""원고의 인용과 .bib 를 대조한다 — 번호가 아니라 키로.
+"""Check the manuscript's citations against the .bib - by key, not by number.
 
-왜 필요한가
-----------
-2026-10-23 에 Methods 의 인용 40곳이 **전부 다른 문헌을 가리키고 있었다.**
-`[n]` 번호가 72개짜리 옛 목록 기준이었고 최종 목록은 88개라서, 중간에
-끼어든 16개 때문에 어긋남이 +3 부터 +16 까지 제각각이었다. 번호를 손으로
-다시 매기면 다음에 목록이 바뀔 때 또 어긋난다. 그래서 `\\cite{키}` 로
-바꿨고, 이 스크립트가 그 키를 지킨다.
+Why this is needed
+------------------
+On 2026-10-23 all forty citations in Methods pointed at the wrong works. The
+`[n]` numbers were from an older list of 72 while the final list holds 88, and
+the 16 that had been inserted in between pushed the offset anywhere from +3 to
++16. Renumbering by hand would only break again the next time the list
+changes, so the citations became `\\cite{key}` and this script guards the keys.
 
-무엇을 보는가
-------------
-1. 원고가 쓰는데 .bib 에 없는 키 — LaTeX 가 [?] 로 찍는다. 실패다.
-2. .bib 에 있는데 원고가 한 번도 안 쓰는 키 — 출력되지 않으므로 오류는
-   아니지만, "넣으려다 만 문헌" 이거나 "쓸 자리를 아직 안 쓴 문헌" 이다.
-   투고 전에 하나하나 판단해야 하므로 눈에 띄게 찍는다. 종료 코드는
-   건드리지 않는다 (원고를 쓰는 내내 빨간불이면 실패를 무시하게 된다 —
-   verify12 의 그림 인용과 같은 이유다).
-3. 본문에 `[12]` 같은 **맨 번호 인용이 남아 있는가.** 하나라도 남으면
-   그것은 옛 번호이고 틀린 문헌을 가리킨다. 실패다.
-4. .bib 항목에 doi 나 note 가 하나도 없는 항목 — 학술지가 요구하는
-   웹 주소·DOI 가 빠진 자리다. 경고로만 찍는다.
+What it looks at
+----------------
+1. Keys the manuscript uses that the .bib does not have - LaTeX prints [?].
+   A failure.
+2. Keys in the .bib that the manuscript never uses. Nothing is printed for
+   them, so this is not an error, but each one is either a reference that was
+   half added or one whose place has not been written yet. They have to be
+   judged one by one before submission, so they are printed prominently. The
+   exit code is not affected: a red light throughout the writing teaches you
+   to ignore failures, which is the reasoning behind verify12's figure
+   citations as well.
+3. Bare numeric citations such as `[12]` still in the body. Any that remain
+   are old numbers pointing at the wrong work. A failure.
+4. .bib entries with neither doi nor note - the web address or DOI the journal
+   asks for is missing. Printed as a warning only.
 
-사용법
-------
+Usage
+-----
     python src/verify_refs.py
 """
 
@@ -35,8 +38,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAN = os.path.join(ROOT, "manuscript")
 BIB = os.path.join(MAN, "sn-bibliography.bib")
 
-# 원고 본문 파일. submission.tex 는 조립본이므로 세지 않는다 (같은 인용을
-# 두 번 세게 된다). main.tex 는 초록·표제가 있으므로 본다.
+# The body files. submission.tex is the assembled copy and is not counted,
+# or every citation would be counted twice. main.tex is read for the abstract and title.
 DOCS = [
     "main.tex",
     "introduction.tex",
@@ -47,22 +50,21 @@ DOCS = [
     "figures.tex",
     "tables_main.tex",
     "tables_supp.tex",
-    # Additional file 1 — 본문과 별개 문서지만 같은 .bib 를 쓴다.
+    # Additional file 1 - a separate document, but it uses the same .bib.
     "supplementary.tex",
 ]
 
-# 본문에 남아 있어도 인용이 아닌 대괄호. 늘려야 하면 여기에 적는다.
+# Brackets in the body that are not citations. Add to this when needed.
 NOT_A_CITATION = re.compile(
     r"\[(?:"
     r"TODO|REPOSITORY[^\]]*|Aim[^\]]*|Sentence \d[^\]]*|Internet|"
-    r"\d+(?:\.\d+)?(?:--|-)\d+(?:\.\d+)?%?|"  # [0.1-0.3) 같은 구간
-    r"[^\]]*데이터 수집일[^\]]*"
+    r"\d+(?:\.\d+)?(?:--|-)\d+(?:\.\d+)?%?"  # intervals such as [0.1-0.3)
     r")\]"
 )
 
 
 def strip_comments(t):
-    """LaTeX 주석을 지운다. 주석에 적어 둔 옛 번호가 잡히면 안 된다."""
+    """Strip LaTeX comments, so an old number noted in a comment is not caught."""
     out = []
     for line in t.split("\n"):
         i = 0
@@ -80,11 +82,10 @@ def strip_comments(t):
 
 def main():
     if not os.path.exists(BIB):
-        # 원고는 .gitignore 로 공개 저장소에서 빠져 있다 ("논문 원고는
-        # 재현과 무관하다 — 게재 후 추가"). 새로 클론한 곳에는 manuscript/
-        # 가 아예 없으므로, 없음을 실패로 세면 CI 가 늘 빨간불이 된다.
-        # 건너뛰되 왜 건너뛰는지 찍는다.
-        print("원고가 없어 건너뛴다 (manuscript/ 는 .gitignore 대상이다).")
+        # The manuscript is kept out of the public repository by .gitignore ("the
+        # manuscript has nothing to do with reproduction - added after publication").
+        # failure would leave CI permanently red. Skip, and say why.
+        print("no manuscript, skipping (manuscript/ is in .gitignore).")
         return 0
 
     bib = io.open(BIB, encoding="utf-8").read()
@@ -104,11 +105,11 @@ def main():
                 k = k.strip()
                 if k:
                     used.setdefault(k, []).append(d)
-        # 맨 번호 인용 — [12] 또는 [12, 13] 또는 [12--14].
-        # 앞 글자가 공백이나 ~ 인 것만 본다. `\author*[1]`,
-        # `\includegraphics[width=...]` 처럼 명령의 선택인수로 붙은
-        # 대괄호는 인용이 아니다 (main.tex 의 소속 표시 [1] 이 그렇게
-        # 세 번 잡혔다).
+        # Bare numeric citations - [12] or [12, 13] or [12--14].
+        # Only those preceded by a space or a ~. Brackets that are an optional
+        # argument to a command, as in `\author*[1]` or
+        # `\includegraphics[width=...]`, are not citations (the affiliation marker
+        # [1] in main.tex was caught that way three times).
         for m in re.finditer(r"\[\s*\d+(?:\s*(?:,|--|-)\s*\d+)*\s*\]", t):
             i = m.start()
             if i and t[i - 1] not in " \t\n~":
@@ -116,16 +117,16 @@ def main():
             if not NOT_A_CITATION.fullmatch(m.group(0).replace(" ", "")):
                 numeric.append((d, m.group(0)))
 
-    print("원고 인용 대조 (.bib <-> 원고)")
+    print("citation check (.bib <-> manuscript)")
     print("")
-    print("  .bib 항목 %d개 / 원고가 쓰는 키 %d개" % (len(keys), len(used)))
+    print("  %d .bib entries / %d keys used by the manuscript" % (len(keys), len(used)))
 
     fails = 0
 
     if dup:
         fails += len(dup)
         print("")
-        print("  X .bib 에 키가 두 번 있다 — BibTeX 가 뒤쪽을 버린다")
+        print("  X a key appears twice in the .bib - BibTeX discards the later one")
         for k in dup:
             print("       %s" % k)
 
@@ -133,23 +134,26 @@ def main():
     if missing:
         fails += len(missing)
         print("")
-        print("  X 원고가 쓰는데 .bib 에 없는 키 — LaTeX 가 [?] 로 찍는다")
+        print("  X key used by the manuscript but absent from the .bib - LaTeX prints [?]")
         for k in missing:
             print("       %-32s (%s)" % (k, ", ".join(sorted(set(used[k])))))
 
     if numeric:
         fails += len(numeric)
         print("")
-        print("  X 맨 번호 인용이 남아 있다 — 옛 목록 번호이고 틀린 문헌을 가리킨다")
+        print("  X bare numeric citations remain - old list numbers pointing at the wrong works")
         for d, s in numeric[:40]:
             print("       %-24s %s" % (d, s))
         if len(numeric) > 40:
-            print("       ... 그리고 %d곳 더" % (len(numeric) - 40))
+            print("       ... and %d more" % (len(numeric) - 40))
 
     unused = sorted(k for k in have if k not in used)
     if unused:
         print("")
-        print("  ! .bib 에 있는데 원고가 안 쓰는 키 %d개 — 출력되지 않는다" % len(unused))
+        print(
+            "  ! %d keys in the .bib that the manuscript never uses - nothing is printed for them"
+            % len(unused)
+        )
         for k in unused:
             print("       %s" % k)
 
@@ -163,12 +167,15 @@ def main():
             thin.append(m.group(1))
     if thin:
         print("")
-        print("  ! DOI·주소가 없는 항목 %d개 (옛 학술지·학회·단행본이면 정상)" % len(thin))
+        print(
+            "  ! %d entries with no DOI or address (normal for older journals, proceedings and books)"
+            % len(thin)
+        )
         for k in thin:
             print("       %s" % k)
 
     print("")
-    print("실패 %d건" % fails)
+    print("%d failures" % fails)
     return 1 if fails else 0
 
 

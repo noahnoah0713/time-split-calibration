@@ -1,9 +1,10 @@
 """
-보완 분석 공용 모듈 (2026-09-22 추가)
+Shared module for the supplementary analyses (added 2026-09-22).
 
-기존 스크립트들이 featurize/make_model/ece 를 각자 복제하고 있어서,
-새로 추가하는 보완 분석은 이 모듈 하나를 공유한다.
-값이 기존 결과와 일치해야 하므로 상수와 구현을 그대로 옮겼다.
+The older scripts each carried their own copy of featurize/make_model/ece.
+Every analysis added since shares this one module instead. The constants and
+the implementations were moved across unchanged, because the values have to
+match the existing results.
 """
 
 import warnings
@@ -24,7 +25,7 @@ N_BINS = 10
 EPS = 1e-6
 
 
-# ------------------------------------------------------------ 데이터
+# ------------------------------------------------------------ data
 def load(path, label_col="y"):
     df = pd.read_csv(path)
     df = df.dropna(subset=["approval_year", label_col, "smiles"]).copy()
@@ -64,35 +65,39 @@ def make_model(seed=SEED):
     )
 
 
-# ---------------------------------------------------- 격자 모델 (단일 정의)
-# 2026-09-30: robustness.py 와 grid_calibration.py 가 같은 이름의 모델에
-# 서로 다른 하이퍼파라미터를 쓰고 있었다 (RandomForest min_samples_leaf,
-# LightGBM num_leaves 대 max_depth, LogisticRegression max_iter). 그래서 두
-# 절의 "32조합" 이 실제로는 다른 격자였다. 정의를 이 한 곳으로 합쳐
-# 구조적으로 재발을 막는다. 두 스크립트는 이 팩토리만 쓴다.
+# ---------------------------------------------------- grid models (one definition)
+# 2026-09-30: robustness.py and grid_calibration.py were giving the same
+# model name different hyperparameters (RandomForest min_samples_leaf,
+# LightGBM num_leaves against max_depth, LogisticRegression max_iter), so
+# the "32 combinations" of the two sections were different grids. The
+# definition lives here now and both scripts use this factory only.
 #
-# 결정성: LightGBM 은 스레드 수에 따라 결과가 달라지므로
-# deterministic=True, force_row_wise=True, n_jobs=1 을 준다.
-# XGBoost·RandomForest 는 random_state 고정 시 n_jobs 와 무관하게 재현된다
-# (src/check_determinism.py 가 매번 비트 단위로 확인한다).
+# Determinism: LightGBM varies with the thread count, so it is given
+# deterministic=True, force_row_wise=True, n_jobs=1.
+# XGBoost and RandomForest reproduce regardless of n_jobs once random_state
+# is fixed (src/check_determinism.py checks this bit for bit every run).
 
 
 class DeterministicRF(RandomForestClassifier):
-    """예측 누적을 단일 스레드로 고정한 RandomForest.
+    """RandomForest with single-threaded prediction accumulation.
 
-    2026-09-30 결정성 검사에서 같은 데이터·같은 시드로 두 번 적합했을 때
-    예측확률이 실행마다 마지막 비트에서 달라졌다 (DILIrank 최대차 1.1e-16,
-    DICTrank 2.2e-16). 원인은 sklearn 의 predict_proba 가 나무별 예측을
-    joblib 스레드로 공유 배열에 덧셈 누적하기 때문이다. 부동소수 덧셈은
-    순서에 따라 마지막 비트가 달라지고, 스레드 완료 순서는 매번 다르다.
+    In the determinism check of 2026-09-30, fitting twice on the same data
+    with the same seed gave predicted probabilities that differed in the last
+    bit between runs (max difference 1.1e-16 for DILIrank, 2.2e-16 for
+    DICTrank). The cause is sklearn's predict_proba, which accumulates each
+    tree's prediction into a shared array from joblib threads. Floating-point
+    addition depends on order, and threads finish in a different order every
+    time.
 
-    적합(fit)은 나무마다 난수 시드가 정해져 있어 스레드 수와 무관하게 같다.
-    그래서 비싼 적합은 병렬로 두고, 값싼 예측만 단일 스레드로 만든다.
+    Fitting is unaffected: each tree has its own seed, so it is the same at
+    any thread count. The expensive fit stays parallel and only the cheap
+    prediction is made single-threaded.
 
-    1e-16 은 보고 자리수(소수 4자리)에 영향을 줄 수 없지만, ECE 는 예측값을
-    구간으로 나누므로 구간 경계에 정확히 놓인 값 하나가 옆 구간으로 넘어가면
-    차이가 증폭될 수 있다. 재현성을 '자리수 안에서 같다' 가 아니라 '비트가
-    같다' 로 두는 편이 논문 근거로 안전하다.
+    1e-16 cannot reach the reported precision of four decimals, but ECE bins
+    the predictions, and one value sitting exactly on a bin boundary can move
+    to the next bin and amplify the difference. Defining reproducibility as
+    'the bits are the same' rather than 'the digits are the same' is the safer
+    ground for a paper.
     """
 
     def predict_proba(self, X):
@@ -105,7 +110,7 @@ class DeterministicRF(RandomForestClassifier):
 
 
 def grid_models():
-    """모델×표현 격자에서 쓰는 모델 4종. 이름 -> 무인자 생성 함수."""
+    """The four models of the model x representation grid. Name -> factory."""
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import StandardScaler
 
@@ -139,22 +144,24 @@ def grid_models():
 
 
 def grid_reps():
-    """모델×표현 격자에서 쓰는 분자 표현 4종. 이름 -> mols 를 받는 함수.
+    """The four representations of the model x representation grid. Name -> a
+    function of mols.
 
-    2026-10-01: robustness.py 와 grid_calibration.py 가 같은 이름의 표현을
-    각자 정의하면서 dtype 이 달랐다. robustness 는 지문·기술자 모두
-    float32 였고, grid_calibration 은 지문 int8 + 기술자 float64 (hstack 뒤
-    float64) 였다. 값은 같고 정밀도만 달랐으므로 트리 모델(XGBoost,
-    RandomForest)은 같은 결과를 냈지만, 스케일링과 최적화를 거치는
-    LogisticRegression 과 연속 변수를 구간화하는 LightGBM 은 달라졌다.
-    실제로 32칸 중 12칸(LogisticReg 8, LightGBM 4)이 어긋났고, LightGBM 은
-    연속 기술자가 들어가는 표현(ECFP4+desc, RDKit desc)에서만 어긋났다.
-    이것이 §9.1 과 §9.5 불일치의 두 번째 원인이다 (첫 번째는 모델
-    하이퍼파라미터, 2026-09-30 수정).
+    2026-10-01: robustness.py and grid_calibration.py each defined the same
+    representation with a different dtype. robustness used float32 for both
+    fingerprints and descriptors; grid_calibration used int8 fingerprints and
+    float64 descriptors (float64 after the hstack). The values were the same
+    and only the precision differed, so the tree models (XGBoost,
+    RandomForest) agreed, but LogisticRegression, which scales and optimises,
+    and LightGBM, which bins continuous variables, did not. Twelve of the 32
+    cells disagreed (8 LogisticRegression, 4 LightGBM), and LightGBM only
+    where a continuous descriptor entered (ECFP4+desc, RDKit desc). This was
+    the second cause of the mismatch between §9.1 and §9.5; the first was the
+    model hyperparameters, fixed 2026-09-30.
 
-    정의를 이 한 곳으로 합치고 dtype 은 주 분석 featurize() 와 같은 쪽
-    — 지문 int8, 기술자 float64 — 으로 맞춘다. 그래서 격자의
-    XGBoost × ECFP4+desc 칸은 주 분석 값과 같아야 한다.
+    The definition lives here now, with the dtypes of the main analysis's
+    featurize() - int8 fingerprints, float64 descriptors - so the
+    XGBoost x ECFP4+desc cell of the grid has to equal the main analysis.
     """
     from rdkit.Chem import MACCSkeys
 
@@ -186,7 +193,7 @@ def grid_reps():
     return {"ECFP4+desc": ecfp_desc, "ECFP4": ecfp, "MACCS": maccs, "RDKit desc": desc}
 
 
-# ------------------------------------------------------------ 보정 지표
+# ------------------------------------------------------------ calibration
 def ece(y, p, n_bins=N_BINS):
     edges = np.linspace(0, 1, n_bins + 1)
     out = 0.0
@@ -199,11 +206,11 @@ def ece(y, p, n_bins=N_BINS):
 
 
 def calib_slope(y, p):
-    # 2026-10-20: XGBoost 의 predict_proba 는 float32 를 돌려준다.
-    # 캐스팅하지 않으면 로짓과 그 뒤의 로지스틱 적합이 단정밀도로
-    # 일어나고, 같은 지표가 어디서 왔는지에 따라 정밀도가 달라진다
-    # (§10 Platt 계수가 §10.5 와 2.1e-04 어긋난 원인이다,
-    # src/diff_ladder.py 단계 10). float64 로 올려 통일한다.
+    # 2026-10-20: XGBoost's predict_proba returns float32. Without a cast the
+    # logit and the logistic fit after it run in single precision, so the same
+    # measure carries a different precision depending on where it came from
+    # (this is why the §10 Platt coefficients differed from §10.5 by 2.1e-04;
+    # see step 10 of src/diff_ladder.py). Promoting to float64 unifies them.
     p = np.asarray(p, dtype=np.float64)
     lp = np.log(np.clip(p, EPS, 1 - EPS) / np.clip(1 - p, EPS, 1 - EPS))
     lr = LogisticRegression(penalty=None, solver="lbfgs", max_iter=1000)
@@ -212,7 +219,7 @@ def calib_slope(y, p):
 
 
 def bin_table(y, p, n_bins=N_BINS):
-    """(평균예측, 실제양성률, n) 목록. murphy_decomposition 의 입력."""
+    """A list of (mean prediction, observed positive rate, n), the input to murphy_decomposition."""
     edges = np.linspace(0, 1, n_bins + 1)
     rows = []
     for i in range(n_bins):
@@ -243,9 +250,9 @@ def decompose(y, p):
     return murphy_decomposition(bin_table(y, p))
 
 
-# ------------------------------------------------------------ 유병률 맞춤
+# ------------------------------------------------------------ prevalence matching
 def subsample_to_rate(y, idx, target_rate, r):
-    """prevalence_control.py 와 동일한 구현 (값 일치 유지)."""
+    """The implementation of prevalence_control.py, kept identical so the values match."""
     pos = idx[y[idx] == 1]
     neg = idx[y[idx] == 0]
     if len(pos) == 0 or len(neg) == 0:

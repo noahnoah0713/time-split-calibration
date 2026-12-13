@@ -1,50 +1,55 @@
-"""하위집단 분석을 보정 지표로 다시 한다 — §14 가 AUROC 뿐이다.
+"""Redo the subgroup analysis on calibration measures - §14 reports AUROC only.
 
-왜 필요한가
-----------
-이 논문의 주장은 "무너진 것은 판별력이 아니라 보정이다" 다. 그런데 하위집단
-분석(§14.1 ATC 계열, §14.2 구조 층화)은 AUROC 로만 보고하고 있다.
-심사자가 바로 지적할 자리다 — 논지가 보정인데 하위집단은 판별력으로 재면,
-"보정 붕괴가 특정 치료군이나 특정 구조군에 몰려 있는가" 라는 질문에 답이
-없다.
+Why this is needed
+------------------
+The claim of this paper is that what broke is calibration, not discrimination.
+Yet the subgroup analyses (§14.1 ATC classes, §14.2 structural strata) report
+AUROC alone. A referee will say so at once: if the argument is about
+calibration but the subgroups are measured by discrimination, the question
+'is the collapse concentrated in particular therapeutic or structural groups'
+has no answer.
 
-§21(적용범위)은 이미 Tanimoto 3분위와 스캐폴드 신규/기존에 대해 대조군
-있는 ECE 배율을 냈다. 그 기계를 ATC 계열과 구조 층에 그대로 적용한다.
+§21 (applicability) already produced controlled ECE ratios for Tanimoto
+thirds and for new against seen scaffolds. The same machinery is applied here
+to the ATC classes and the structural strata.
 
-설계 — §21 과 동일하게
---------------------
-각 층에서
+Design - the same as §21
+------------------------
+For each stratum
 
-    관측   = 시간분할 모델(2010년 이전 학습)의 그 층 ECE
-    대조군 = 무작위 분할로 같은 크기·같은 양성률 평가집합을 뽑아
-             평가, R회 반복 → ECE 배율과 Phipson-Smyth p
-    구간   = 층 내부 부트스트랩으로 배율 95% 구간
-             (대조군 재표집 변동은 담지 않으므로 실제보다 좁다)
+    observed = the ECE of the time-split model (trained before 2010) on that
+               stratum
+    control  = evaluation sets of the same size and positive rate drawn by
+               random split, R repeats -> an ECE ratio and a Phipson-Smyth p
+    interval = a 95% interval on the ratio by bootstrapping within the
+               stratum (it does not carry the variation of the control
+               resampling, so it is narrower than the truth)
 
-층 정의
+Strata
+------
+    ATC        level-1 class (atc1 in atc_audit.csv), and L against the rest
+    structure  true/false on the four criteria of §14.2:
+               MW>500, aromatic rings>=4, N>=6, logP>=3
+
+The too-few rule is that of §21 and §17.2: n < 40 or a minority class below
+10. The largest ATC class in the DILIrank held-out set holds only 32
+compounds, so nearly all of them drop out. That fact is what limitation 8
+records, and this section confirms it on the calibration measures too.
+
+How to read it
+--------------
+If the strata whose ratio exceeds 1 with an interval excluding 1 cluster in
+particular therapeutic or structural groups, there is a prescription: do not
+use the probabilities for those groups. If they are spread evenly, the
+collapse is not a subgroup phenomenon.
+
+Usage
 -----
-    ATC      1단계 계열 (atc_audit.csv 의 atc1), 그리고 L 대 그외
-    구조     §14.2 와 같은 네 기준의 참/거짓
-             MW>500 · 방향환>=4 · N>=6 · logP>=3
-
-표본부족 기준은 §21·§17.2 와 같다 — n < 40 또는 소수 클래스 < 10.
-DILIrank 검증군의 ATC 계열은 가장 큰 것이 32개뿐이므로 거의 전부
-표본부족으로 빠진다. 그 사실 자체가 한계 8번이 적은 내용이고, 이 절은
-그것을 보정 지표에서도 확인한다.
-
-읽는 법
-------
-배율이 1 을 넘고 구간이 1 을 제외하는 층이 특정 치료군·구조군에 몰려
-있으면 처방이 생긴다(그 군에는 확률을 쓰지 않는다). 전 층에 고르게
-퍼져 있으면 붕괴는 하위집단 현상이 아니다.
-
-사용법
-------
-    python src/subgroup_calibration.py            # 대조군 30회
+    python src/subgroup_calibration.py            # 30 control repeats
     python src/subgroup_calibration.py --reps 5
 
-출력
-----
+Output
+------
     results/subgroup_calibration.csv
     results/subgroup_calibration_summary.txt
 """
@@ -99,7 +104,7 @@ def metrics(y, p):
 
 
 def boot_ratio(y, p, ctrl, seed=S.SEED):
-    """§21 의 boot_ratio 와 같은 방식."""
+    """The same method as boot_ratio in §21."""
     if ctrl != ctrl or ctrl == 0:
         return float("nan"), float("nan")
     r = np.random.default_rng(seed)
@@ -118,20 +123,20 @@ def boot_ratio(y, p, ctrl, seed=S.SEED):
 
 
 def struct_feats(smi):
-    """§14.2(atc_kegg.py)와 같은 정의."""
+    """The definitions of §14.2 (atc_kegg.py)."""
     m = Chem.MolFromSmiles(smi)
     if m is None:
-        return {k: False for k in ("MW>500", "방향환>=4", "N>=6", "logP>=3")}
+        return {k: False for k in ("MW>500", "aromatic rings>=4", "N>=6", "logP>=3")}
     return {
         "MW>500": Descriptors.MolWt(m) > 500,
-        "방향환>=4": rdMolDescriptors.CalcNumAromaticRings(m) >= 4,
+        "aromatic rings>=4": rdMolDescriptors.CalcNumAromaticRings(m) >= 4,
         "N>=6": sum(1 for a in m.GetAtoms() if a.GetSymbol() == "N") >= 6,
         "logP>=3": Descriptors.MolLogP(m) >= 3,
     }
 
 
 def atc_map(name):
-    """atc_audit.csv 에서 화합물명 → ATC 1단계. 100% 조인된다(10-20 확인)."""
+    """Compound name -> ATC level 1, from atc_audit.csv. Joins 100% (checked 10-20)."""
     p = os.path.join(RES, "atc_audit.csv")
     if not os.path.exists(p):
         return {}
@@ -165,7 +170,7 @@ def run(name, fn, reps):
 
     log("=" * 126)
     log(
-        "%s   학습 %d / 검증 %d   전체 ECE %.4f   ATC 확보 %d/%d"
+        "%s   train %d / held-out %d   overall ECE %.4f   ATC found %d/%d"
         % (
             name,
             len(pre),
@@ -180,28 +185,28 @@ def run(name, fn, reps):
     strata = []
     for code in sorted(set(v for v in atc1 if isinstance(v, str))):
         strata.append(("ATC %s" % code, atc1 == code))
-    strata.append(("ATC L 대 그외: L", atc1 == "L"))
+    strata.append(("ATC L vs the rest: L", atc1 == "L"))
     strata.append(
-        ("ATC L 대 그외: 그외", np.array([isinstance(v, str) and v != "L" for v in atc1]))
+        ("ATC L vs the rest: the rest", np.array([isinstance(v, str) and v != "L" for v in atc1]))
     )
-    for k in ("MW>500", "방향환>=4", "N>=6", "logP>=3"):
+    for k in ("MW>500", "aromatic rings>=4", "N>=6", "logP>=3"):
         v = np.array([d[k] for d in sf])
-        strata.append(("구조 %s 참" % k, v))
-        strata.append(("구조 %s 거짓" % k, ~v))
+        strata.append(("structure %s true" % k, v))
+        strata.append(("structure %s false" % k, ~v))
 
     log(
         "%-22s %6s %8s %8s %8s %9s %9s %8s %-16s %9s %9s"
         % (
-            "층",
+            "stratum",
             "n",
-            "양성률",
+            "pos rate",
             "AUROC",
             "ECE",
-            "평균잔차",
-            "대조ECE",
-            "배율",
-            "배율 95%CI",
-            "유효반복",
+            "mean resid",
+            "ctrl ECE",
+            "ratio",
+            "ratio 95%CI",
+            "valid repeats",
             "p",
         )
     )
@@ -212,7 +217,7 @@ def run(name, fn, reps):
         ys, ps = y_post[idx], p_post[idx]
         if not enough(ys):
             log(
-                "%-22s %6d  표본부족 (소수클래스 %d) — 계산하지 않음"
+                "%-22s %6d  too few (minority class %d) - not computed"
                 % (tag, len(ys), int(min((ys == 1).sum(), (ys == 0).sum())) if len(ys) else 0)
             )
             rows.append(
@@ -287,27 +292,29 @@ def run(name, fn, reps):
 
 def judge(d):
     log("=" * 126)
-    log("판정")
+    log("verdict")
     log("=" * 126)
-    log("[읽는 법] 배율이 1 을 넘고 구간이 1 을 제외하는 층이 특정 치료군·구조군에")
-    log("          몰려 있으면 처방이 생긴다. 고르게 퍼져 있으면 붕괴는 하위집단")
-    log("          현상이 아니다. AUROC 순위와 ECE 순위가 다르면 §14 를 AUROC 로만")
-    log("          읽어서는 안 된다는 뜻이다.")
+    log("[how to read] If the strata whose ratio exceeds 1 with an interval excluding 1")
+    log("              cluster in particular therapeutic or structural groups, there is a")
+    log("              prescription. Spread evenly, the collapse is not a subgroup")
+    log(
+        "              phenomenon. Where the AUROC and ECE orderings differ, §14 cannot be read on AUROC alone."
+    )
     log("")
     ok = d[~d.underpowered.astype(bool)]
     up = d[d.underpowered.astype(bool)]
-    log("  계산한 층 %d개 / 표본부족으로 뺀 층 %d개" % (len(ok), len(up)))
+    log("  %d strata computed / %d dropped as too few" % (len(ok), len(up)))
     for ds in d.dataset.unique():
         g = ok[ok.dataset == ds]
         gu = up[up.dataset == ds]
         if not len(g):
-            log("  %s — 계산 가능한 층이 없다 (전부 표본부족). 한계 8번 그대로다." % ds)
+            log("  %s - no stratum can be computed (all too few). Limitation 8 stands." % ds)
             continue
         ex = g[(g.ratio_lo > 1) | (g.ratio_hi < 1)]
         log("")
-        log("  %s — 층 %d개 계산, %d개 표본부족" % (ds, len(g), len(gu)))
+        log("  %s - %d strata computed, %d too few" % (ds, len(g), len(gu)))
         log(
-            "     배율 구간이 1 을 제외하는 층 %d/%d%s"
+            "     %d/%d strata whose interval excludes 1%s"
             % (
                 len(ex),
                 len(g),
@@ -323,28 +330,31 @@ def judge(d):
         )
         _a = g.loc[g.auroc.idxmin()]
         _e = g.loc[g.ece_ratio.idxmax()]
-        log("     AUROC 가 가장 낮은 층: %s (%.4f)" % (_a.stratum, _a.auroc))
-        log("     ECE 배율이 가장 큰 층: %s (%.2f)" % (_e.stratum, _e.ece_ratio))
+        log("     lowest AUROC: %s (%.4f)" % (_a.stratum, _a.auroc))
+        log("     largest ECE ratio: %s (%.2f)" % (_e.stratum, _e.ece_ratio))
         log(
             "     → %s"
             % (
-                "같은 층이다 — AUROC 로 읽어도 같은 결론이 나온다"
+                "the same stratum - reading by AUROC gives the same conclusion"
                 if _a.stratum == _e.stratum
-                else "**다른 층이다 — §14 를 AUROC 로만 읽으면 보정이 가장 많이 "
-                "무너진 층을 놓친다.**"
+                else "**a different stratum - reading §14 by AUROC alone misses the stratum "
+                "where calibration broke most.**"
             )
         )
     log("")
-    log("저장: %s" % os.path.join(RES, "subgroup_calibration.csv"))
+    log("saved: %s" % os.path.join(RES, "subgroup_calibration.csv"))
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reps", type=int, default=30)
     a = ap.parse_args()
-    log("하위집단 분석을 보정 지표로 다시 한다 — §14 가 AUROC 뿐이다")
-    log("층마다 크기·양성률을 맞춘 무작위 대조군 %d회. 시드 %d" % (a.reps, S.SEED))
-    log("표본부족 기준 n < %d 또는 소수 클래스 < %d" % (MIN_N, MIN_MINOR))
+    log("Subgroup analysis on calibration measures - §14 reports AUROC only")
+    log(
+        "%d random control repeats per stratum, matched on size and positive rate. Seed %d"
+        % (a.reps, S.SEED)
+    )
+    log("too-few rule: n < %d or minority class < %d" % (MIN_N, MIN_MINOR))
     log("")
     rows = []
     for name, fn in S.DATASETS:

@@ -1,43 +1,43 @@
 ==============================================================
-DILIrank 2.0 시간분할 통계 검정
+DILIrank 2.0 time split, statistical tests
 ==============================================================
-전체 796개 | 학습군 640 | 검증군 156
+796 in total | train 640 | held out 156
 
-[관측] 시간분할 AUROC = 0.6476
+[observed] time-split AUROC = 0.6476
 
---- 1) 순열 검정 (src/permutation_test.py 결과 인용) ---
-    무작위 분할 1000회 (유효)
-    귀무분포 평균 0.7351 (SD 0.0355)
-    2.5-97.5 백분위: 0.6626 - 0.8056
+--- 1) permutation test (quoting src/permutation_test.py) ---
+    1000 random splits (valid)
+    null mean 0.7351 (SD 0.0355)
+    2.5-97.5 percentile: 0.6626 - 0.8056
     ΔAUROC = +0.0876
-    p (단측, Phipson-Smyth) = 0.0070   *유의*
+    p (one-sided, Phipson-Smyth) = 0.0070   *significant*
 
---- 2) 유사도 상위 vs 하위 부분군 AUROC 차이 (2표본 부트스트랩, 2000회) ---
-    유사도 >= 0.271 (n=78): AUROC 0.6557
-    유사도 <  0.271 (n=78): AUROC 0.5882
-    차이 +0.0675
-    부트스트랩 p = 0.5270   (유의하지 않음)
+--- 2) AUROC difference between the high- and low-similarity subgroups (two-sample bootstrap, 2000 draws) ---
+    similarity >= 0.271 (n=78): AUROC 0.6557
+    similarity <  0.271 (n=78): AUROC 0.5882
+    difference +0.0675
+    bootstrap p = 0.5270   (not significant)
 
---- 3) 유사도와 예측 정확성의 관계 ---
+--- 3) the relation between similarity and predictive accuracy ---
     Spearman rho = +0.1163, p = 0.1481   
-    (양수 = 유사할수록 정답 확률이 높음)
+    (positive = the more similar, the higher the probability of the true class)
 
---- 4) 승인 연도구간별 성능 ---
-    2010-2013: n= 50, 양성 52%, AUROC 0.6699, 유사도중앙값 0.270
-    2014-2017: n= 49, 양성 29%, AUROC 0.6367, 유사도중앙값 0.271
-    2018-2022: n= 57, 양성 14%, AUROC 0.7041, 유사도중앙값 0.273
+--- 4) performance by approval-year window ---
+    2010-2013: n= 50, positive 52%, AUROC 0.6699, median similarity 0.270
+    2014-2017: n= 49, positive 29%, AUROC 0.6367, median similarity 0.271
+    2018-2022: n= 57, positive 14%, AUROC 0.7041, median similarity 0.273
 
---- 5) 물성별 층화 (검증군) ---
-    분자량 < 441          n= 78  AUROC 0.6017
-    분자량 >= 441         n= 78  AUROC 0.6764
+--- 5) stratified by physicochemical property (held-out) ---
+    molecular weight < 441 n= 78  AUROC 0.6017
+    molecular weight >= 441 n= 78  AUROC 0.6764
     logP < 3           n= 78  AUROC 0.7019
     logP >= 3          n= 78  AUROC 0.5611
 
 ==============================================================
-결론
+conclusion
 ==============================================================
-  무작위 분할 평균 AUROC : 0.7351
-  시간분할 AUROC         : 0.6476
-  격차                   : +0.0876
-  순열검정 p             : 0.0070  (permutation_test.py)
-  -> 시간분할 성능 저하는 통계적으로 유의함
+  mean AUROC of the random splits : 0.7351
+  time-split AUROC                : 0.6476
+  gap                             : +0.0876
+  permutation p                   : 0.0070  (permutation_test.py)
+  -> the loss of performance under the time split is statistically significant

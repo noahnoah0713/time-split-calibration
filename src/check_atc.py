@@ -1,58 +1,62 @@
 """
-ATC 배정 검수 — KEGG 이름 매칭이 믿을 만한가
+Audit the ATC assignments - is the KEGG name matching trustworthy?
 
-배경
-----
-ATC 계열별 층화(특히 "항종양제 L 계열에서 성능이 무너진다")는 전적으로
-화합물 이름 -> KEGG -> ATC 매칭에 의존한다. 지금까지 이 매칭은 알려진
-정답 5건만 눈으로 확인했을 뿐이다. 778/796 에 코드가 붙었지만 그게
-맞는지는 본 적이 없다.
+Background
+----------
+The stratification by ATC class, and above all the claim that performance
+collapses in the antineoplastic L class, rests entirely on the chain
+compound name -> KEGG -> ATC. So far that matching has been checked by eye
+on five known answers. Codes were attached to 778 of 796 compounds, and
+whether they are right has never been looked at.
 
-이 스크립트가 확인하는 것
--------------------------
-  [1] 매칭 방식별 분포
-      atc_kegg.py 의 lookup() 은 두 가지만 시도한다.
-        (a) 정규화한 전체 이름이 KEGG 키에 그대로 있는 경우  -> 강한 매칭
-        (b) 염 표기를 떼어낸 이름이 KEGG 키에 있는 경우       -> 약한 매칭
-      퍼지 매칭은 없으므로 엉뚱한 약에 붙을 위험은 낮지만,
-      (b) 로만 붙은 건은 따로 세어 둘 가치가 있다.
+What this script checks
+-----------------------
+  [1] the distribution of matching methods
+      lookup() in atc_kegg.py tries only two things:
+        (a) the fully normalised name is a KEGG key    -> a strong match
+        (b) the name with the salt stripped is a key   -> a weaker match
+      There is no fuzzy matching, so the risk of landing on the wrong drug
+      is low, but the (b)-only matches are worth counting separately.
 
-  [2] 두 데이터셋 교차 검증
-      두 데이터셋에 같은 분자(InChIKey 14자리 기준)가 들어 있으면
-      이름 표기가 달라도 같은 ATC 가 나와야 한다. 다르면 매칭 오류다.
-      이름이 달라도 같은 답이 나오는지 보는 것이므로 실질적인 검정이다.
+  [2] cross-checking the two datasets
+      Where the same molecule (by the first 14 characters of the InChIKey)
+      appears in both datasets, the two names should still give the same
+      ATC. A disagreement is a matching error. Since the names are written
+      differently, this is a real test.
 
-  [3] 미배정 목록
-      코드가 안 붙은 화합물. 층화에서 통째로 빠지므로 목록을 남긴다.
+  [3] the unassigned list
+      Compounds with no code. They drop out of the stratification entirely,
+      so the list is recorded.
 
-  [4] 사람이 볼 목록 (results/atc_review_L.csv)
-      논문의 하위집단 주장이 걸려 있는 L(항종양·면역조절) 배정 전체.
-      수십 건이므로 눈으로 5분이면 확인된다. 이게 이 스크립트의
-      진짜 산출물이다 — 자동으로 참/거짓을 가릴 방법이 없기 때문이다.
+  [4] a list for human review (results/atc_review_L.csv)
+      Every L (antineoplastic and immune) assignment, which is what the
+      paper's subgroup claim rests on. There are a few dozen, so five
+      minutes by eye settles them. This is the real output of the script,
+      because there is no automatic way to tell right from wrong.
 
-이 스크립트가 확인하지 못하는 것 (반드시 알고 있을 것)
-------------------------------------------------------
-  - KEGG 한 약물에 ATC 코드가 여러 개 달린 경우, atc_kegg.py 는
-    sorted(...)[0] 로 알파벳 순 첫 코드만 남긴다. 예를 들어 D 와 L
-    을 모두 가진 약은 D 로 기록된다. 캐시에는 채택된 코드 하나만
-    남아 있어 여기서 되짚을 수 없다.
-  - KEGG 이름 키를 만들 때 drop_duplicates("key") 로 충돌을 접었다.
-    서로 다른 약이 같은 키로 정규화됐다면 먼저 온 쪽이 이긴다.
-    이 역시 캐시만으로는 복원되지 않는다.
-  두 항목은 rest.kegg.jp 를 다시 받아야 확인할 수 있는데, 현재
-  네트워크에서 그 호스트가 막혀 있다(403). 확인하려면 허용목록에
-  rest.kegg.jp 를 추가한 뒤 data/processed/kegg_atc_map.csv 를 지우고
-  atc_kegg.py 를 다시 돌려야 한다. 그 전까지는 논문에서 L 계열
-  결과를 "가설 생성" 이상으로 쓰지 말 것.
+What this script cannot check (know this)
+-----------------------------------------
+  - Where KEGG gives one drug several ATC codes, atc_kegg.py keeps only the
+    alphabetically first, sorted(...)[0]. A drug with both D and L is
+    recorded as D. The cache holds only the code that was kept, so this
+    cannot be traced back here.
+  - Building the KEGG name keys collapsed collisions with
+    drop_duplicates("key"). Where two different drugs normalise to one key,
+    the first wins. This too cannot be recovered from the cache.
+  Both would need rest.kegg.jp fetched again, and that host is blocked on
+  the current network (403). To check them, add rest.kegg.jp to the
+  allowlist, delete data/processed/kegg_atc_map.csv and re-run atc_kegg.py.
+  Until then, do not use the L-class result in the paper as anything more
+  than hypothesis-generating.
 
-사용법
-------
+Usage
+-----
     python src/check_atc.py
 
-출력
-----
-    results/atc_audit.csv        화합물별 매칭 방식과 배정 코드
-    results/atc_review_L.csv     L 배정 전체 (사람 확인용)
+Output
+------
+    results/atc_audit.csv        matching method and assigned code per compound
+    results/atc_review_L.csv     every L assignment (for human review)
     results/atc_audit_summary.txt
 """
 
@@ -70,7 +74,7 @@ RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-# 매칭 규칙은 본 분석 스크립트에서 그대로 가져온다 (구현 중복 금지)
+# the matching rules are imported from the analysis script, not reimplemented
 from atc_kegg import ATC_NAMES, norm, strip_salt  # noqa: E402
 
 DATASETS = [
@@ -87,7 +91,7 @@ def log(m=""):
 
 
 def classify(name, kmap):
-    """(atc, 매칭방식, 매칭에 쓰인 키) 반환."""
+    """Return (atc, matching method, the key that matched)."""
     n, s = norm(name), strip_salt(name)
     if n in kmap:
         return kmap[n], "exact", n
@@ -99,21 +103,19 @@ def classify(name, kmap):
 def main():
     cache = PROC / "kegg_atc_map.csv"
     if not cache.exists():
-        raise SystemExit(
-            f"[중단] {cache} 가 없습니다. " f"먼저 python src/atc_kegg.py 를 실행하세요."
-        )
+        raise SystemExit(f"[stop] {cache} does not exist. " f"Run python src/atc_kegg.py first.")
     m = pd.read_csv(cache)
     kmap = dict(zip(m["key"], m["atc"]))
 
-    log("ATC 배정 검수")
+    log("ATC assignment audit")
     log("=" * 74)
-    log(f"KEGG 이름 키 {len(kmap):,}개 (캐시: {cache.name})")
+    log(f"{len(kmap):,} KEGG name keys (cache: {cache.name})")
     log()
 
     rows = []
     for name, path in DATASETS:
         if not path.exists():
-            log(f"[건너뜀] {name}: {path} 없음")
+            log(f"[skipped] {name}: {path} missing")
             continue
         df = pd.read_csv(path).dropna(subset=["y", "smiles", "approval_year"])
         for r in df.itertuples():
@@ -137,11 +139,11 @@ def main():
             )
 
     if not rows:
-        raise SystemExit("[중단] 검수할 데이터셋이 없습니다.")
+        raise SystemExit("[stop] there is no dataset to audit.")
     a = pd.DataFrame(rows)
 
-    # ------------------------------------------------ [1] 매칭 방식
-    log("[1] 매칭 방식별 분포")
+    # ------------------------------------------------ [1] matching method
+    log("[1] distribution of matching methods")
     for ds, g in a.groupby("dataset"):
         n = len(g)
         vc = g["match_type"].value_counts()
@@ -150,14 +152,14 @@ def main():
             v = int(vc.get(k, 0))
             log(f"      {k:14s} {v:4d}  ({v/n:5.1%})")
     log()
-    log("    exact         = 정규화한 전체 이름이 KEGG 키와 일치. 가장 안전.")
-    log("    salt_stripped = 염 표기를 뗀 뒤에야 일치. 대체로 정상이지만,")
-    log("                    뗀 부분이 실제 활성성분의 일부였다면 오류가 된다.")
+    log("    exact         = the fully normalised name matches a KEGG key. The safest.")
+    log("    salt_stripped = matches only once the salt is stripped. Usually fine, but")
+    log("                    an error if what was stripped was part of the active moiety.")
     log()
 
-    # ------------------------------------------------ [2] 교차 검증
-    log("[2] 두 데이터셋에 공통으로 있는 분자의 ATC 일치 여부")
-    log("    (같은 분자인데 이름 표기가 달라도 같은 코드가 나와야 한다)")
+    # ------------------------------------------------ [2] cross-check
+    log("[2] do the molecules present in both datasets get the same ATC?")
+    log("    (the same molecule written two ways should still give the same code)")
     have = a[a["ikey14"].notna() & a["atc"].notna()]
     piv = have.pivot_table(index="ikey14", columns="dataset", values="atc", aggfunc="first")
     n_conflict = 0
@@ -166,78 +168,82 @@ def main():
         same = both["DILIrank"] == both["DICTrank"]
         same1 = both["DILIrank"].str[0] == both["DICTrank"].str[0]
         n_conflict = int((~same1).sum())
-        log(f"    양쪽 모두 코드가 붙은 공통 분자: {len(both)}개")
-        log(f"      전체 코드까지 일치 : {int(same.sum())}개")
-        log(f"      1단계(대분류) 일치 : {int(same1.sum())}개")
-        log(f"      1단계 불일치       : {n_conflict}개")
+        log(f"    molecules in both with a code on each side: {len(both)}")
+        log(f"      full code agrees   : {int(same.sum())}")
+        log(f"      level 1 agrees     : {int(same1.sum())}")
+        log(f"      level 1 disagrees  : {n_conflict}")
         if n_conflict:
             bad = both[~same1].copy()
             nm = have.drop_duplicates(["ikey14", "dataset"]).pivot_table(
                 index="ikey14", columns="dataset", values="compound", aggfunc="first"
             )
             bad = bad.join(nm, rsuffix="_name")
-            log("      !! 아래 분자는 데이터셋마다 다른 대분류를 받았다:")
+            log(
+                "      !! these molecules were given different level-1 classes by the two datasets:"
+            )
             log(bad.head(30).to_string())
     else:
-        log("    한쪽 데이터셋만 있어 교차 검증 불가")
+        log("    only one dataset has it, so no cross-check is possible")
     log()
 
-    # ------------------------------------------------ [3] 미배정
-    log("[3] ATC 미배정 화합물 (층화 분석에서 제외됨)")
+    # ------------------------------------------------ [3] unassigned
+    log("[3] compounds with no ATC (excluded from the stratification)")
     for ds, g in a.groupby("dataset"):
         un = g[g["match_type"] == "unmatched"]
-        log(f"    {ds}: {len(un)}개")
+        log(f"    {ds}: {len(un)}")
         if len(un):
             log("      " + ", ".join(un["compound"].head(30).tolist()))
     log()
 
-    # ------------------------------------------------ [4] L 검토 목록
-    log("[4] L(항종양·면역조절) 배정 — 사람이 확인할 목록")
+    # ------------------------------------------------ [4] the L review list
+    log("[4] L (antineoplastic and immune) assignments - the list for human review")
     L = a[a["atc1"] == "L"].copy()
-    log(f"    전체 {len(L)}개")
+    log(f"    {len(L)} in total")
     for ds, g in L.groupby("dataset"):
         held = g[g["approval_year"] >= 2010]
-        log(f"    {ds}: {len(g)}개 (그중 검증군 {len(held)}개)")
+        log(f"    {ds}: {len(g)} ({len(held)} of them held out)")
         log(
-            "      매칭 방식: "
+            "      matching methods: "
             + ", ".join(f"{k} {v}" for k, v in g["match_type"].value_counts().items())
         )
     L.sort_values(["dataset", "compound"]).to_csv(RES / "atc_review_L.csv", index=False)
     log()
-    log("    -> results/atc_review_L.csv 를 열어 '항종양제가 맞는가' 를")
-    log("       한 줄씩 확인할 것. 자동으로 가릴 방법이 없다.")
-    log("       특히 검증군(승인 2010년 이후) 항목이 중요하다. 논문의")
-    log("       L 계열 주장이 그 표본에 걸려 있다.")
+    log("    -> open results/atc_review_L.csv and check line by line whether each")
+    log("       really is an antineoplastic. There is no automatic way.")
+    log("       The held-out entries (approved from 2010) matter most: the paper's")
+    log("       L-class claim rests on that sample.")
     log()
 
     a.to_csv(RES / "atc_audit.csv", index=False)
 
-    # ------------------------------------------------ 판정
+    # ------------------------------------------------ verdict
     log("=" * 74)
-    log("판정")
+    log("verdict")
     log("=" * 74)
     n_un = int((a["match_type"] == "unmatched").sum())
     n_salt = int((a["match_type"] == "salt_stripped").sum())
     log(
-        f"  미배정 {n_un}개 | 염 제거 후 매칭 {n_salt}개 | "
-        f"데이터셋 간 대분류 불일치 {n_conflict}개"
+        f"  {n_un} unassigned | {n_salt} matched after stripping a salt | "
+        f"{n_conflict} level-1 disagreements between datasets"
     )
     log()
     if n_conflict == 0:
-        log("  이름 표기가 다른 같은 분자들이 모두 같은 대분류를 받았다.")
-        log("  매칭이 이름 표기에 흔들리지 않는다는 뜻이다.")
+        log("  Every molecule written two ways received the same level-1 class,")
+        log("  so the matching is not sensitive to how the name is written.")
     else:
-        log("  !! 대분류 불일치가 있다. 위 표를 확인하고 고칠 것.")
+        log("  !! There are level-1 disagreements. Check the table above and fix them.")
     log()
-    log("  확인하지 못한 것 (이 스크립트의 한계):")
-    log("    - KEGG 한 약물에 ATC 가 여러 개일 때 알파벳 첫 코드만 채택됨")
-    log("    - KEGG 이름 키 충돌 시 먼저 온 약물이 이김")
-    log("    두 항목은 rest.kegg.jp 재수집이 필요한데 현재 막혀 있다(403).")
-    log("    그때까지 L 계열 결과는 '가설 생성' 으로만 서술할 것.")
-    log("    (다중비교 보정 후에도 L 은 유의하지 않으므로 결론은 어차피 같다.)")
+    log("  What could not be checked (the limits of this script):")
+    log("    - where KEGG gives a drug several ATC codes, only the alphabetically first is kept")
+    log("    - where two KEGG name keys collide, the first drug wins")
+    log("    Both need rest.kegg.jp fetched again, and it is blocked (403).")
+    log("    Until then, describe the L-class result as hypothesis-generating only.")
+    log(
+        "    (L is not significant after the multiple-comparison correction either, so the conclusion is the same.)"
+    )
 
     (RES / "atc_audit_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'atc_audit.csv'}")
+    log(f"\nsaved: {RES/'atc_audit.csv'}")
     log(f"      {RES/'atc_review_L.csv'}")
     log(f"      {RES/'atc_audit_summary.txt'}")
 

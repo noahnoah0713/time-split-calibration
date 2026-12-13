@@ -1,19 +1,20 @@
-"""sn-bibliography.bib 에서 사람이 읽는 참고문헌 목록을 만든다.
+"""Build a human-readable reference list from sn-bibliography.bib.
 
-왜 필요한가
-----------
-참고문헌이 두 곳에 있으면 반드시 어긋난다. 실제로 2026-10-23 에
-`refs_final_1to88.txt`(평문 목록)와 원고의 `[n]` 번호가 어긋나 있었고,
-Methods 의 인용 40곳이 전부 다른 문헌을 가리켰다. 그래서 이제 **진짜**
-목록은 `manuscript/sn-bibliography.bib` 하나다. 사람이 훑어볼 목록이
-필요할 때는 손으로 쓰지 않고 이 스크립트로 만든다.
+Why this is needed
+------------------
+Two copies of a reference list always drift apart. On 2026-10-23 the plain
+list `refs_final_1to88.txt` and the `[n]` numbers in the manuscript had done
+exactly that, and all forty citations in Methods pointed at the wrong works.
+The one real list is now `manuscript/sn-bibliography.bib`. When a list to read
+through is wanted, it is produced by this script rather than written by hand.
 
-`.bib` 의 `%%--- N. 제목 ---%%` 주석을 장 구분으로 읽어 그 순서대로 쓴다.
-아래 번호는 목록 순번일 뿐이고, 논문에 찍히는 번호는 LaTeX 이 본문에
-처음 나오는 순서로 매긴다.
+The `%%--- N. title ---%%` comments in the `.bib` are read as section markers
+and the output follows that order. The numbers below are positions in this
+list only; the numbers printed in the paper are assigned by LaTeX in order of
+first citation.
 
-사용법
-------
+Usage
+-----
     python src/make_refs_list.py
 """
 
@@ -26,15 +27,15 @@ import unicodedata
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAN = os.path.join(ROOT, "manuscript")
 BIB = os.path.join(MAN, "sn-bibliography.bib")
-OUT = os.path.join(MAN, "참고문헌_목록.md")
+OUT = os.path.join(MAN, "references.md")
 
-# {\'e} 처럼 적힌 악센트를 유니코드로 되돌린다. BibTeX 은 이 형태를
-# 요구하지만 사람이 읽는 목록에서는 é 로 보이는 쪽이 검수하기 쉽다.
+# turn accents written as {\'e} back into Unicode: BibTeX wants that form,
+# but a list meant for reading is easier to check when it shows e.
 COMBINING = {"'": "́", "`": "̀", '"': "̈", "~": "̃", "^": "̂"}
 
 
 def raw(body, name):
-    """필드 값을 중괄호 깊이를 세어 꺼낸다 (값 안에 {} 가 들어 있다)."""
+    """Read a field value by counting brace depth; values contain {} of their own."""
     m = re.search(r"\n\s*%s\s*=\s*\{" % name, body)
     if not m:
         return ""
@@ -69,7 +70,7 @@ def plain(v):
 
 
 def authors(v):
-    """단체 저자는 {..} 로 통째로 묶여 있으므로 ' and ' 로 쪼개지 않는다."""
+    """A corporate author is wrapped in {..} as a whole, so it is not split on ' and '."""
     v = unaccent(v)
     if v.startswith("{") and v.endswith("}") and v.count("{") == 1:
         return v[1:-1]
@@ -116,20 +117,21 @@ def entry(n, key, body):
 
 def main():
     if not os.path.exists(BIB):
-        print("원고가 없어 건너뛴다 (manuscript/ 는 .gitignore 대상이다).")
+        print("no manuscript, skipping (manuscript/ is in .gitignore).")
         return 0
 
     bib = io.open(BIB, encoding="utf-8").read()
     parts = re.split(r"%%-{10,}%%\n%% (.+?)\s*%%\n%%-{10,}%%", bib)
 
     out = [
-        "# 참고문헌 목록 — sn-bibliography.bib",
+        "# References - sn-bibliography.bib",
         "",
-        "`manuscript/sn-bibliography.bib` 에서 **자동으로 만든 파일**이다.",
-        "손으로 고치지 말 것 — `.bib` 를 고치고 `python src/make_refs_list.py` 를 다시 돌린다.",
+        "Generated from `manuscript/sn-bibliography.bib`.",
+        "Do not edit by hand - edit the `.bib` and re-run `python src/make_refs_list.py`.",
         "",
-        "아래 번호는 이 목록의 순번일 뿐이다. 논문에 찍히는 번호는 LaTeX 이",
-        "**본문에 처음 나오는 순서로** 매긴다. 원고가 가리키는 것은 백틱 안의 키다.",
+        "The numbers below are positions in this list only. The numbers printed in",
+        "the paper are assigned by LaTeX in order of first citation. What the",
+        "manuscript points at is the key inside the backticks.",
         "",
     ]
     total = 0
@@ -143,14 +145,14 @@ def main():
             total += 1
             out.append(entry(total, key, b))
         out.append("")
-    out += ["---", "", "**총 %d개.**" % total]
+    out += ["---", "", "**%d in total.**" % total]
 
     io.open(OUT, "w", encoding="utf-8").write("\n".join(out) + "\n")
     declared = len(re.findall(r"^@", bib, re.M))
-    print("항목 %d개 -> %s" % (total, OUT))
+    print("%d entries -> %s" % (total, OUT))
     if total != declared:
         print(
-            "  X .bib 의 @항목은 %d개인데 %d개만 썼다 — 장 주석 밖의 항목이 있다"
+            "  X the .bib holds %d @entries but only %d were written - some sit outside a section comment"
             % (declared, total)
         )
         return 1

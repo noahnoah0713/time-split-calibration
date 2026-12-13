@@ -1,35 +1,38 @@
-"""헤드라인 배율을 모델×표현 32칸 전체에서 — 가장 보수적인 대조군으로.
+"""The headline ratio across all 32 cells of the model x representation grid,
+under the most conservative control.
 
-왜 필요한가 (범위의 구멍)
-------------------------
-§9.5 의 32칸 격자(모델 4종 × 표현 4종)는 대조군을 R1·R2 까지만 돌렸다
-(`results/grid_calibration.csv` 에 r3 열이 없다, 2026-10-19 확인). 그런데
-논문이 방어선으로 쓰는 수치는 R3 다 — 학습군과 검증군의 양성률을 양측
-모두 맞춘 대조군에서 나온 1.37배·1.21배(§8, §26).
+Why this is needed (a gap in coverage)
+--------------------------------------
+The 32-cell grid of §9.5 (4 models x 4 representations) ran its controls only
+as far as R1 and R2 (`results/grid_calibration.csv` has no r3 column, checked
+2026-10-19). But the number the paper falls back on is R3 - the 1.37 and 1.21
+of §8 and §26, from the control that matches the positive rate on both the
+training and the held-out side.
 
-즉 지금 상태는 이렇다.
-  R1·R2 배율: 32칸 전부에서 1 을 넘는다 (이미 확인됨)
-  R3 배율:    XGBoost + ECFP4+desc 한 칸만 확인됨
+So the position is this:
+  R1 and R2 ratios: above 1 in all 32 cells (already confirmed)
+  R3 ratio:         confirmed in one cell only, XGBoost + ECFP4+desc
 
-심사자가 묻는다 — "가장 보수적인 통제에서의 1.37 배가 그 모델 하나의
-성질은 아닌가." 이 스크립트가 그 한 칸을 32칸으로 넓힌다.
+A referee will ask whether the 1.37 under the strictest control is a property
+of that one model. This script widens that single cell to all 32.
 
-설계
-----
-grid_calibration.py 와 같은 모델·같은 표현·같은 시드를 쓰고(정의는
-`_shared.grid_models()` / `grid_reps()` 한 곳에서 온다), 시간분할 ECE 가
-기존 결과와 칸마다 일치하는지 먼저 검사한다. 그 다음 R3 대조군만 새로 돈다.
-보정 기여율(share)도 R3 기준으로 함께 낸다 — §7.1 의 "DICTrank 기여율이
-양측통제 후 내려간다" 가 모델 특정적인지 보기 위해서다.
-
-사용법
+Design
 ------
-    python src/grid_r3.py                  # 대조군 15회 (§9.5 와 동일)
-    python src/grid_r3.py --reps 50        # 더 안정적으로
-    python src/grid_r3.py --reps 3         # 배관 점검
+The same models, representations and seed as grid_calibration.py (the
+definitions come from `_shared.grid_models()` / `grid_reps()`), and the
+time-split ECE of every cell is first checked against the existing results.
+Only then is the R3 control run. The calibration share is reported on the R3
+basis too, to see whether '§7.1: the DICTrank share falls once both sides are
+controlled' is specific to one model.
 
-출력
-----
+Usage
+-----
+    python src/grid_r3.py                  # 15 control repeats (as in §9.5)
+    python src/grid_r3.py --reps 50        # steadier
+    python src/grid_r3.py --reps 3         # plumbing check
+
+Output
+------
     results/grid_r3.csv
     results/grid_r3_summary.txt
 """
@@ -58,8 +61,8 @@ os.makedirs(RES, exist_ok=True)
 log = S.Log()
 PROG = os.path.join(RES, "grid_r3_progress.txt")
 
-N_REP_DEFAULT = 15  # grid_calibration.py 와 동일
-TOL = 1e-6  # 칸별 시간분할 ECE 재현 허용 오차
+N_REP_DEFAULT = 15  # as in grid_calibration.py
+TOL = 1e-6  # tolerance for reproducing each cell's time-split ECE
 
 
 def progress(m):
@@ -78,13 +81,13 @@ def run(name, fn, n_rep, ref):
 
     log("=" * 112)
     log(
-        "%s   학습 %d / 검증 %d   양성률 학습 %.4f / 검증 %.4f   대조군 %d회"
+        "%s   train %d / held-out %d   positive rate train %.4f / held-out %.4f   %d control repeats"
         % (name, len(tr), n_test, rate_tr, rate_te, n_rep)
     )
     log("=" * 112)
     log(
         "%-12s %-14s %9s %9s %9s %9s %9s"
-        % ("표현", "모델", "시간 ECE", "R3 대조", "R3 배율", "R3 기여율", "기존 일치")
+        % ("representation", "model", "time ECE", "R3 control", "R3 ratio", "R3 share", "matches")
     )
     log("-" * 112)
 
@@ -104,8 +107,8 @@ def run(name, fn, n_rep, ref):
                 q = ref[(ref.dataset == name) & (ref.rep == rname) & (ref.model == mname)]
                 if len(q):
                     d0 = abs(float(q.ece_temporal.iloc[0]) - ece_T)
-                    ok = "일치" if d0 < TOL else "**불일치 %.1e**" % d0
-                    assert d0 < TOL, "§9.5 재현 실패 %s/%s/%s: %.6f 대 %.6f" % (
+                    ok = "same" if d0 < TOL else "**differs %.1e**" % d0
+                    assert d0 < TOL, "failed to reproduce §9.5 for %s/%s/%s: %.6f against %.6f" % (
                         name,
                         rname,
                         mname,
@@ -132,7 +135,7 @@ def run(name, fn, n_rep, ref):
                 for k in acc:
                     acc[k].append(dd[k])
             if not E:
-                log("%-12s %-14s 유효 반복 0회 — 건너뜀" % (rname, mname))
+                log("%-12s %-14s no valid repeats - skipped" % (rname, mname))
                 continue
             ctrl = float(np.mean(E))
             d_rel = dt["reliability"] - float(np.mean(acc["reliability"]))
@@ -158,7 +161,7 @@ def run(name, fn, n_rep, ref):
                 "%-12s %-14s %9.4f %9.4f %9.2f %8.1f%% %9s"
                 % (rname, mname, ece_T, ctrl, ece_T / ctrl, share, ok)
             )
-            progress("%s %s/%s 배율 %.2f" % (name, rname, mname, ece_T / ctrl))
+            progress("%s %s/%s ratio %.2f" % (name, rname, mname, ece_T / ctrl))
     log("")
     return rows
 
@@ -168,17 +171,22 @@ def main():
     ap.add_argument("--reps", type=int, default=N_REP_DEFAULT)
     a = ap.parse_args()
     open(PROG, "w", encoding="utf-8").write(
-        "grid_r3 진행 기록 — %s\n" % time.strftime("%Y-%m-%d %H:%M")
+        "grid_r3 progress log - %s\n" % time.strftime("%Y-%m-%d %H:%M")
     )
-    log("헤드라인 배율을 모델×표현 32칸 전체에서 — R3(양측 유병률 통제)")
-    log("§9.5 는 R1·R2 까지만 돌렸다. 논문이 방어선으로 쓰는 R3 를 격자 전체로 넓힌다.")
-    log("대조군 %d회, 시드 %d" % (a.reps, S.SEED))
+    log("The headline ratio across all 32 cells - R3 (prevalence controlled on both sides)")
+    log(
+        "§9.5 ran only as far as R1 and R2. This widens R3, the paper's fallback, to the whole grid."
+    )
+    log("%d control repeats, seed %d" % (a.reps, S.SEED))
     log("")
     ref = None
     _p = os.path.join(RES, "grid_calibration.csv")
     if os.path.exists(_p):
         ref = pd.read_csv(_p)
-        log("기존 격자 %d칸과 시간분할 ECE 를 칸마다 대조한다 (허용 %.0e)." % (len(ref), TOL))
+        log(
+            "Each of the %d existing cells has its time-split ECE compared (tolerance %.0e)."
+            % (len(ref), TOL)
+        )
         log("")
 
     rows = []
@@ -188,27 +196,29 @@ def main():
     out.to_csv(os.path.join(RES, "grid_r3.csv"), index=False, encoding="utf-8")
 
     log("=" * 112)
-    log("판정")
+    log("verdict")
     log("=" * 112)
-    log("[읽는 법] 32칸 전부에서 R3 배율이 1 을 넘으면 헤드라인은 모델·표현의")
-    log("          선택과 무관하다. 1 이하인 칸이 있으면 그 칸을 본문에 적어야 한다.")
+    log("[how to read] If the R3 ratio exceeds 1 in all 32 cells, the headline does")
+    log(
+        "              not depend on the choice of model or representation. Any cell at or below 1 belongs in the text."
+    )
     log("")
     bad = out[~(out.r3_ece_ratio > 1.0)]
     log(
-        "  칸 %d개 / R3 배율 %.2f–%.2f (중앙값 %.2f)"
+        "  %d cells / R3 ratio %.2f-%.2f (median %.2f)"
         % (len(out), out.r3_ece_ratio.min(), out.r3_ece_ratio.max(), out.r3_ece_ratio.median())
     )
     if len(bad):
-        log("  **1 이하인 칸 %d개 — 본문에 명시할 것**" % len(bad))
+        log("  **%d cells at or below 1 - state these in the text**" % len(bad))
         for _, r in bad.iterrows():
-            log("      %-10s %-12s %-14s 배율 %.2f" % (r.dataset, r.rep, r.model, r.r3_ece_ratio))
+            log("      %-10s %-12s %-14s ratio %.2f" % (r.dataset, r.rep, r.model, r.r3_ece_ratio))
     else:
-        log("  **32칸 전부 1 을 넘는다 — 가장 보수적인 통제에서도 모델·표현에")
-        log("    의존하지 않는다.**")
+        log("  **all 32 cells exceed 1 - even under the strictest control this does not")
+        log("    depend on the model or the representation.**")
     log("")
     for d, g in out.groupby("dataset"):
         log(
-            "  %s 배율 %.2f–%.2f / 보정 기여율 %.1f%%–%.1f%% (기여율이 50%% 미만인 칸 %d개)"
+            "  %s ratio %.2f-%.2f / calibration share %.1f%%-%.1f%% (%d cells below 50%%)"
             % (
                 d,
                 g.r3_ece_ratio.min(),
@@ -219,14 +229,14 @@ def main():
             )
         )
     log("")
-    log("  모델별 배율 중앙값")
+    log("  median ratio by model")
     for m, g in out.groupby("model"):
         log("    %-14s %.2f" % (m, g.r3_ece_ratio.median()))
-    log("  표현별 배율 중앙값")
+    log("  median ratio by representation")
     for m, g in out.groupby("rep"):
         log("    %-14s %.2f" % (m, g.r3_ece_ratio.median()))
     log("")
-    log("저장: %s" % os.path.join(RES, "grid_r3.csv"))
+    log("saved: %s" % os.path.join(RES, "grid_r3.csv"))
     log.save(Path(RES) / "grid_r3_summary.txt")
 
 

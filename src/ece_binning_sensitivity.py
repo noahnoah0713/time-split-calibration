@@ -1,27 +1,28 @@
 """
-ECE / Brier 분해의 구간(bin) 개수 민감도 검증
+Sensitivity of ECE and the Brier decomposition to the number of bins.
 
-목적:
-    지금까지 보고한 핵심 수치(ECE, Brier Murphy 분해의 reliability/
-    resolution 기여도, §14의 88.7%/90.7%)는 전부 N_BINS=10 균등폭
-    구간으로 계산되었다. 그러나 ECE류 지표는 구간 개수·방식(균등폭 vs
-    균등빈도)에 민감하다는 것이 보정(calibration) 문헌에서 잘 알려진
-    비판이다(Nixon et al. 2019 등). 검증군 표본이 작을 때(DILIrank
-    n=157) 특히 문제가 될 수 있다.
+Purpose:
+    Every headline number reported so far (ECE, the reliability and resolution
+    shares of the Murphy decomposition, the 88.7% / 90.7% of §14) was computed
+    with N_BINS = 10 equal-width bins. The calibration literature has a
+    standing objection that ECE-type measures are sensitive to the number of
+    bins and to the binning scheme, equal width against equal frequency
+    (Nixon et al. 2019 among others). A small held-out set (DILIrank n = 157)
+    makes that worse.
 
-    이 스크립트는 새로운 가설을 탐색하는 것이 아니라, 이미 보고한
-    핵심 지표가 구간화 방식 선택에 취약하지 않은지 확인하는
-    견고성(robustness) 검증이다.
+    This is not an exploration of a new hypothesis. It is a robustness check
+    that the reported measures do not hang on the choice of binning.
 
-방법:
-    시간분할 모델(seed=42, 기존 보고값과 동일 설정)을 1회 학습하고,
-    동일한 예측확률에 대해 구간 수(5/10/15/20) 및 방식(균등폭 vs
-    균등빈도/quantile)을 바꿔가며 ECE와 Brier 분해를 재계산한다.
+Method:
+    Fit the time-split model once (seed = 42, the setting behind the reported
+    values) and recompute ECE and the Brier decomposition on those same
+    predicted probabilities while varying the bin count (5/10/15/20) and the
+    scheme (equal width against equal frequency / quantile).
 
-사용법:
+Usage:
     python src/ece_binning_sensitivity.py
 
-출력:
+Output:
     results/ece_binning_sensitivity.csv
     results/ece_binning_sensitivity_summary.txt
 """
@@ -123,7 +124,7 @@ def ece_and_decomp(y, p, edges):
 
 def run_dataset(name, path):
     if not path.exists():
-        log(f"  {name} 건너뜀: {path} 없음")
+        log(f"  {name} skipped: {path} missing")
         return []
 
     df = load(path)
@@ -137,15 +138,18 @@ def run_dataset(name, path):
     y_te = y[te]
 
     rows = []
-    log(f"\n{'='*72}\n{name} (검증군 n={te.sum()})\n{'='*72}")
-    log(f"{'방식':>10s}{'구간수':>8s}{'ECE':>10s}{'reliability':>13s}" f"{'resolution':>12s}")
+    log(f"\n{'='*72}\n{name} (held-out n={te.sum()})\n{'='*72}")
+    log(f"{'scheme':>10s}{'bins':>8s}{'ECE':>10s}{'reliability':>13s}" f"{'resolution':>12s}")
 
-    for scheme, edge_fn in [("균등폭", bin_edges_equal_width), ("균등빈도", bin_edges_equal_freq)]:
+    for scheme, edge_fn in [
+        ("equal width", bin_edges_equal_width),
+        ("equal frequency", bin_edges_equal_freq),
+    ]:
         for nb in BIN_COUNTS:
             edges = edge_fn(p, nb)
             e, rel, res = ece_and_decomp(y_te, p, edges)
-            # 판별력/보정 기여도는 무작위 대조군 없이는 정의 불가하므로
-            # 여기서는 ECE와 reliability/resolution 절대값만 비교
+            # shares need a random control to be defined, so only the absolute
+            # ECE, reliability and resolution are compared here
             log(f"{scheme:>10s}{nb:>8d}{e:>10.4f}{rel:>13.4f}{res:>12.4f}")
             rows.append(
                 {
@@ -160,22 +164,22 @@ def run_dataset(name, path):
 
     d = pd.DataFrame(rows)
     log(
-        f"\n  ECE 범위 (구간수 5~20, 균등폭+균등빈도 전체): "
+        f"\n  ECE range (5 to 20 bins, both schemes): "
         f"{d['ece'].min():.4f} ~ {d['ece'].max():.4f}"
     )
-    log(f"  reliability 범위: {d['reliability'].min():.4f} ~ {d['reliability'].max():.4f}")
-    log(f"  resolution 범위: {d['resolution'].min():.4f} ~ {d['resolution'].max():.4f}")
-    base = d[(d.scheme == "균등폭") & (d.n_bins == 10)].iloc[0]
+    log(f"  reliability range: {d['reliability'].min():.4f} to {d['reliability'].max():.4f}")
+    log(f"  resolution range: {d['resolution'].min():.4f} to {d['resolution'].max():.4f}")
+    base = d[(d.scheme == "equal width") & (d.n_bins == 10)].iloc[0]
     log(
-        f"  기존 보고값(균등폭 10구간): ECE {base['ece']:.4f}, "
+        f"  reported value (equal width, 10 bins): ECE {base['ece']:.4f}, "
         f"reliability {base['reliability']:.4f}, resolution {base['resolution']:.4f}"
     )
     log(
-        "  reliability가 resolution을 압도한다는 결론 유지 여부: "
+        "  does reliability still dominate resolution: "
         + (
-            "유지됨 (reliability >> resolution, 모든 구간화 방식에서)"
+            "yes (reliability >> resolution under every binning)"
             if d["reliability"].min() > d["resolution"].max()
-            else "구간화 방식에 따라 역전 가능성 있음, 확인 필요"
+            else "no - the order can reverse with the binning, check this"
         )
     )
 
@@ -183,7 +187,7 @@ def run_dataset(name, path):
 
 
 def main():
-    log("ECE/Brier 분해 구간수·방식 민감도 검증")
+    log("ECE and Brier decomposition: sensitivity to bin count and scheme")
 
     all_rows = []
     all_rows += run_dataset("DILIrank", PROC / "dilirank2_with_year.csv")
@@ -192,7 +196,7 @@ def main():
     if all_rows:
         pd.DataFrame(all_rows).to_csv(RES / "ece_binning_sensitivity.csv", index=False)
     (RES / "ece_binning_sensitivity_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'ece_binning_sensitivity.csv'}")
+    log(f"\nsaved: {RES/'ece_binning_sensitivity.csv'}")
     log(f"      {RES/'ece_binning_sensitivity_summary.txt'}")
 
 

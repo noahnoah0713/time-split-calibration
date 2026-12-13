@@ -1,56 +1,64 @@
 """
-비중첩 부분집합에서 주 결과 재계산 (2026-09-28)
+Recompute the headline results on non-overlapping subsets (2026-09-28).
 
-왜 필요한가
------------
-§18 '방법론적 선택' 은 이렇게 적어 뒀다:
+Why this is needed
+------------------
+§18, 'methodological choices', says:
 
-    두 데이터셋은 화합물의 대부분을 공유한다. (...) "두 데이터셋에서
-    재현" 은 독립 표본 두 개에서의 재현이 아니라 같은 화학공간에서
-    엔드포인트만 바꾼 확인이다. 진짜 독립 확인을 원하면 비중첩
-    부분집합에서 주 결과를 재계산해야 한다 — 하지 않았다.
+    The two datasets share most of their compounds. (...) 'reproduced in
+    two datasets' is not a reproduction in two independent samples but a
+    confirmation in the same chemical space with the endpoint changed. A
+    real independent check would recompute the headline results on
+    non-overlapping subsets - which was not done.
 
-이 스크립트가 그 "하지 않았다" 를 실행한다. InChIKey14 기준으로 상대
-데이터셋에 없는 분자만 남기고 주 결과(AUROC·ECE·Murphy 분해)를
-다시 계산한다. 그러면 두 데이터셋의 추정치가 공유하는 분자가 0개가
-되므로, 재현이 독립 표본에서의 재현이 된다.
+This script does that. Keeping only the molecules absent from the other
+dataset by InChIKey14, it recomputes the headline results (AUROC, ECE and
+the Murphy decomposition). The two estimates then share no molecule at all,
+so the reproduction becomes one in independent samples.
 
-설계 3종
---------
-V1  완전 분리   : 학습군·검증군 모두 전용 분자만. 두 데이터셋이 공유하는
-                  분자가 학습에도 검증에도 없다. 가장 강한 독립성이지만
-                  n 이 가장 작다.
-V2  검증군 분리 : 학습군은 전체(<2010) 를 쓰고 검증군만 전용 분자.
-                  학습 표본을 잃지 않으면서 '평가에 쓰인 분자가 겹치지
-                  않는다' 를 확보한다.
-V3  검증군 공유 : V2 의 대조군. 학습군 전체 + 검증군은 공유 분자.
-                  V2 와 V3 의 차이가 곧 '겹침이 결과를 만들었는가' 다.
-                  (V2 와 V3 는 같은 모델을 쓰고 평가 분자만 갈린다)
-V1c 학습군 축소 : V1 의 교란 통제. V1 은 학습군이 전용 분자로 줄면서
-                  표본이 작아지는 효과와 전용 분자만 쓰는 효과가 섞인다.
-                  V1c 는 전체 학습군에서 같은 크기(180 / 199)를 무작위로
-                  뽑아 같은 검증군에 적용한 것을 N_SHRINK 회 평균한다.
-                  V1 ≈ V1c 이면 V1 의 성능 저하는 단순히 학습 표본이
-                  작아서 생긴 것이고, V1 < V1c 이면 전용 분자 쪽에
-                  추가 요인이 있다는 뜻이다.
+Three designs
+-------------
+V1  fully disjoint    : exclusive molecules on both sides. No molecule
+                        shared between the datasets appears in training or
+                        in the held-out set. The strongest independence and
+                        the smallest n.
+V2  held-out disjoint : the whole training set (<2010) with only the
+                        held-out set exclusive. No training sample is lost
+                        and the molecules used for evaluation do not overlap.
+V3  held-out shared   : the control for V2. The whole training set, with a
+                        held-out set of shared molecules. The difference
+                        between V2 and V3 is whether the overlap produced
+                        the result. (V2 and V3 use the same model and differ
+                        only in which molecules are evaluated.)
+V1c reduced training  : the confounding control for V1. V1 mixes the effect
+                        of using exclusive molecules with the effect of a
+                        smaller training sample. V1c draws the same number
+                        (180 / 199) at random from the whole training set,
+                        applies it to the same held-out set and averages
+                        over N_SHRINK draws. V1 about V1c means V1's loss is
+                        simply the smaller training sample; V1 below V1c
+                        means something further is going on with the
+                        exclusive molecules.
 
-각 설계마다 무작위 분할 대조군(R1)을 같은 (학습 n, 검증 n) 으로
-reps 회 돌려 ECE 배율과 Phipson–Smyth p 를 낸다.
+Each design gets a random-split control (R1) at the same (training n,
+held-out n) over reps repeats, giving an ECE ratio and a Phipson-Smyth p.
 
-표본 부족의 정직한 처리
------------------------
-DILIrank 전용 분자의 검증군은 21개(양성 6 / 음성 15)뿐이다. ECE 를
-10구간으로 계산하면 구간당 2개꼴이라 수치에 의미가 없다. 그래서
-  - 검증군 n, 양성/음성 개수를 항상 같이 인쇄하고
-  - ECE·AUROC 에 부트스트랩 2.5–97.5 구간을 붙이고
-  - n_test < MIN_N(=40) 또는 소수 클래스 < 10 이면 행에 '표본부족'
-    표시를 달아 결론에 쓰지 말라고 명시한다.
-표본이 부족하다는 사실 자체가 결과다 — 숫자를 지우지 않고 남긴다.
+Handling the small samples honestly
+-----------------------------------
+The exclusive DILIrank held-out set holds 21 molecules (6 positive, 15
+negative). Computing ECE over 10 bins puts about two per bin and the number
+means nothing. So:
+  - the held-out n and the positive/negative counts are always printed
+  - ECE and AUROC carry a bootstrap 2.5-97.5 interval
+  - a row with n_test < MIN_N (=40) or a minority class below 10 is marked
+    'underpowered' and must not be used in a conclusion.
+That the sample is too small is itself a result - the numbers are kept
+rather than deleted.
 
-실행
-----
-    python src/disjoint_subset.py              # reps 200 (기본)
-    python src/disjoint_subset.py --reps 30    # 점검용
+Run
+---
+    python src/disjoint_subset.py              # reps 200 (default)
+    python src/disjoint_subset.py --reps 30    # a check
 """
 
 import argparse
@@ -69,16 +77,16 @@ DATA = ROOT / "data" / "processed"
 RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
-MIN_N = 40  # 이보다 작으면 표본부족 표시
-MIN_MINORITY = 10  # 소수 클래스가 이보다 작으면 표본부족 표시
+MIN_N = 40  # below this, the row is marked underpowered
+MIN_MINORITY = 10  # a minority class below this marks the row underpowered
 N_BOOT = 2000
-N_SHRINK = 20  # V1c 학습군 축소 대조의 반복 횟수
+N_SHRINK = 20  # repeats of the V1c reduced-training control
 
 log = S.Log()
 
 
 def boot_ci(y, p, fn, n_boot=N_BOOT, seed=S.SEED):
-    """관측 표본 부트스트랩 2.5–97.5 구간. 한쪽 클래스만 나온 재표본은 버린다."""
+    """A 2.5-97.5 bootstrap interval on the observed sample. Resamples with one class only are discarded."""
     r = np.random.default_rng(seed)
     vals = []
     n = len(y)
@@ -96,7 +104,7 @@ def boot_ci(y, p, fn, n_boot=N_BOOT, seed=S.SEED):
 
 
 def evaluate(X, y, tr_idx, te_idx):
-    """학습 인덱스로 적합, 검증 인덱스에서 지표. 지표는 _shared 구현 그대로."""
+    """Fit on the training indices and measure on the held-out ones. The measures are the _shared implementations."""
     m = S.make_model().fit(X[tr_idx], y[tr_idx])
     p = m.predict_proba(X[te_idx])[:, 1]
     yt = y[te_idx]
@@ -114,7 +122,7 @@ def evaluate(X, y, tr_idx, te_idx):
 
 
 def random_control(X, y, n_train, n_test, reps):
-    """같은 (학습 n, 검증 n) 의 무작위 분할 대조군. 시간 정보를 쓰지 않는다."""
+    """A random-split control at the same (training n, held-out n). No time information is used."""
     eces, aucs, rels, ress = [], [], [], []
     N = len(y)
     for i in range(reps):
@@ -135,28 +143,29 @@ def random_control(X, y, n_train, n_test, reps):
 
 def flag(n_test, n_pos, n_neg):
     if n_test < MIN_N or min(n_pos, n_neg) < MIN_MINORITY:
-        return "표본부족"
+        return "underpowered"
     return ""
 
 
 def run_shrunk(name, X, y, tr_mask, te_idx, n_train_cap, reps):
-    """V1c — 전체 학습군에서 n_train_cap 개를 무작위로 뽑아 같은 검증군 평가.
+    """V1c - draw n_train_cap at random from the whole training set and evaluate the same held-out set.
 
-    V1 의 '학습 표본이 작다' 는 효과만 따로 떼어 보는 교란 통제다.
-    N_SHRINK 회 평균하며, 대조군(R1)은 V1 과 같은 (학습 n, 검증 n) 이므로
-    같은 함수를 다시 쓴다.
+    The confounding control that isolates V1's 'the training sample is
+    small' effect. Averaged over N_SHRINK draws; the control (R1) is at the
+    same (training n, held-out n) as V1, so the same function is reused.
     """
     pool = np.where(tr_mask)[0]
     n_pos = int(y[te_idx].sum())
     n_neg = len(te_idx) - n_pos
     fl = flag(len(te_idx), n_pos, n_neg)
     log(
-        f"\n  --- V1c. 학습군 축소 대조 (전체 학습군에서 {n_train_cap}개 무작위, "
-        f"{N_SHRINK}회 평균)"
+        f"\n  --- V1c. reduced-training control ({n_train_cap} drawn at random from the whole training set, "
+        f"averaged over {N_SHRINK})"
     )
     log(
-        f"      학습 n={n_train_cap} (전체 {len(pool)}개 중)   "
-        f"검증 n={len(te_idx)} (양성 {n_pos} / 음성 {n_neg})" + (f"   <-- {fl}" if fl else "")
+        f"      train n={n_train_cap} (of {len(pool)})   "
+        f"held out n={len(te_idx)} ({n_pos} positive / {n_neg} negative)"
+        + (f"   <-- {fl}" if fl else "")
     )
 
     A, E, R, S_, SL = [], [], [], [], []
@@ -174,19 +183,19 @@ def run_shrunk(name, X, y, tr_mask, te_idx, n_train_cap, reps):
         S_.append(d["resolution"])
         SL.append(S.calib_slope(y[te_idx], pp))
     if not A:
-        log("      계산 불가")
+        log("      cannot be computed")
         return None
     A, E, R, S_ = map(np.array, (A, E, R, S_))
     log(
-        f"      시간분할  AUROC {A.mean():.4f} ± {A.std(ddof=1):.4f}   "
+        f"      time split  AUROC {A.mean():.4f} +- {A.std(ddof=1):.4f}   "
         f"ECE {E.mean():.4f} ± {E.std(ddof=1):.4f}   "
-        f"보정기울기 {np.mean(SL):.4f}"
+        f"calibration slope {np.mean(SL):.4f}"
     )
     log(f"                rel {R.mean():.4f}  res {S_.mean():.4f}")
 
     ec, ac, rc, sc = random_control(X, y, n_train_cap, len(te_idx), reps)
     if len(ec) == 0:
-        log("      대조군 계산 불가")
+        log("      the control cannot be computed")
         return None
     ratio = E.mean() / ec.mean()
     r_ge = int((ec >= E.mean()).sum())
@@ -195,18 +204,18 @@ def run_shrunk(name, X, y, tr_mask, te_idx, n_train_cap, reps):
     d_res = sc.mean() - S_.mean()
     share = 100 * d_rel / (d_rel + d_res) if (d_rel + d_res) else np.nan
     log(
-        f"      무작위 대조 {len(ec)}회   AUROC {ac.mean():.4f}   "
+        f"      random control {len(ec)} repeats   AUROC {ac.mean():.4f}   "
         f"ECE {ec.mean():.4f} ± {ec.std(ddof=1):.4f}"
     )
     log(
-        f"      ΔAUROC {ac.mean()-A.mean():+.4f}   ECE 배율 {ratio:.2f}   "
-        f"이상 {r_ge}/{len(ec)}   p {pv:.4f}"
+        f"      dAUROC {ac.mean()-A.mean():+.4f}   ECE ratio {ratio:.2f}   "
+        f"at or above {r_ge}/{len(ec)}   p {pv:.4f}"
     )
-    log(f"      Brier 보정 기여율 {share:.1f}%  " f"(Δrel {d_rel:+.4f} / Δres {d_res:+.4f})")
+    log(f"      Brier calibration share {share:.1f}%  " f"(Δrel {d_rel:+.4f} / Δres {d_res:+.4f})")
     return dict(
         dataset=name,
         variant="V1c",
-        desc=f"학습군 축소 대조 ({n_train_cap}개 무작위, {N_SHRINK}회 평균)",
+        desc=f"reduced-training control ({n_train_cap} drawn at random, averaged over {N_SHRINK})",
         n_train=n_train_cap,
         n_test=len(te_idx),
         n_test_pos=n_pos,
@@ -241,7 +250,7 @@ def run_shrunk(name, X, y, tr_mask, te_idx, n_train_cap, reps):
 
 
 def run_one(name, X, y, tr_mask, te_mask, variant, desc, sel_te, reps):
-    """variant 하나를 계산. sel_te 는 검증군으로 쓸 불리언 마스크."""
+    """Compute one variant. sel_te is the boolean mask of the held-out set."""
     tr_idx = np.where(tr_mask)[0]
     te_idx = np.where(te_mask & sel_te)[0]
     n_pos = int(y[te_idx].sum())
@@ -250,27 +259,27 @@ def run_one(name, X, y, tr_mask, te_mask, variant, desc, sel_te, reps):
 
     log(f"\n  --- {variant}. {desc}")
     log(
-        f"      학습 n={len(tr_idx)} (양성 {y[tr_idx].mean()*100:.1f}%)   "
-        f"검증 n={len(te_idx)} (양성 {n_pos} / 음성 {n_neg}, "
+        f"      train n={len(tr_idx)} ({y[tr_idx].mean()*100:.1f}% positive)   "
+        f"held out n={len(te_idx)} ({n_pos} positive / {n_neg} negative, "
         f"{y[te_idx].mean()*100:.1f}%)" + (f"   <-- {fl}" if fl else "")
     )
     if len(te_idx) < 10 or min(n_pos, n_neg) < 2:
-        log("      계산 불가 (검증군이 너무 작거나 한쪽 클래스만 있다)")
+        log("      cannot be computed (the held-out set is too small or has one class only)")
         return None
 
     ev = evaluate(X, y, tr_idx, te_idx)
     a_lo, a_hi, _ = boot_ci(ev["y_true"], ev["p_hat"], lambda yy, pp: float(roc_auc_score(yy, pp)))
     e_lo, e_hi, _ = boot_ci(ev["y_true"], ev["p_hat"], lambda yy, pp: S.ece(yy, pp))
     log(
-        f"      시간분할  AUROC {ev['auroc']:.4f} [{a_lo:.3f}–{a_hi:.3f}]   "
+        f"      time split  AUROC {ev['auroc']:.4f} [{a_lo:.3f}-{a_hi:.3f}]   "
         f"ECE {ev['ece']:.4f} [{e_lo:.3f}–{e_hi:.3f}]   "
-        f"보정기울기 {ev['slope']:.4f}"
+        f"calibration slope {ev['slope']:.4f}"
     )
     log(f"                rel {ev['rel']:.4f}  res {ev['res']:.4f}  " f"unc {ev['unc']:.4f}")
 
     ec, ac, rc, sc = random_control(X, y, len(tr_idx), len(te_idx), reps)
     if len(ec) == 0:
-        log("      대조군 계산 불가")
+        log("      the control cannot be computed")
         return None
     ratio = ev["ece"] / ec.mean()
     r_ge = int((ec >= ev["ece"]).sum())
@@ -279,14 +288,14 @@ def run_one(name, X, y, tr_mask, te_mask, variant, desc, sel_te, reps):
     d_res = sc.mean() - ev["res"]
     share = 100 * d_rel / (d_rel + d_res) if (d_rel + d_res) else np.nan
     log(
-        f"      무작위 대조 {len(ec)}회   AUROC {ac.mean():.4f}   "
+        f"      random control {len(ec)} repeats   AUROC {ac.mean():.4f}   "
         f"ECE {ec.mean():.4f} ± {ec.std(ddof=1):.4f}"
     )
     log(
         f"      ΔAUROC {ac.mean()-ev['auroc']:+.4f}   "
-        f"ECE 배율 {ratio:.2f}   이상 {r_ge}/{len(ec)}   p {p:.4f}"
+        f"ECE ratio {ratio:.2f}   at or above {r_ge}/{len(ec)}   p {p:.4f}"
     )
-    log(f"      Brier 보정 기여율 {share:.1f}%  " f"(Δrel {d_rel:+.4f} / Δres {d_res:+.4f})")
+    log(f"      Brier calibration share {share:.1f}%  " f"(Δrel {d_rel:+.4f} / Δres {d_res:+.4f})")
 
     return dict(
         dataset=name,
@@ -330,9 +339,12 @@ def main():
     ap.add_argument("--reps", type=int, default=200)
     args = ap.parse_args()
 
-    log("비중첩 부분집합에서 주 결과 재계산")
-    log(f"무작위 대조 {args.reps}회, seed {S.SEED}, 절단 {S.CUTOFF}, " f"부트스트랩 {N_BOOT}회")
-    log(f"표본부족 기준: 검증 n < {MIN_N} 또는 소수 클래스 < {MIN_MINORITY}")
+    log("Recomputing the headline results on non-overlapping subsets")
+    log(
+        f"{args.reps} random control repeats, seed {S.SEED}, cut-off {S.CUTOFF}, "
+        f"{N_BOOT} bootstrap draws"
+    )
+    log(f"underpowered when held-out n < {MIN_N} or the minority class < {MIN_MINORITY}")
 
     frames = {n: S.load(DATA / f) for n, f in S.DATASETS}
     keys = {n: set(d["ikey14"].dropna()) for n, d in frames.items()}
@@ -340,13 +352,13 @@ def main():
     shared = keys[names[0]] & keys[names[1]]
 
     log("\n" + "=" * 96)
-    log("화합물 중첩 (InChIKey14 앞 14자리 기준, 현행 분석집합)")
+    log("compound overlap (first 14 characters of the InChIKey, the current analysis sets)")
     log("=" * 96)
     for n in names:
         log(
-            f"  {n:10s} n={len(frames[n])}   공유 {len(shared)}개 "
+            f"  {n:10s} n={len(frames[n])}   shared {len(shared)} "
             f"= {len(shared)/len(frames[n])*100:.1f}%   "
-            f"전용 {len(frames[n]) - frames[n]['ikey14'].isin(shared).sum()}개"
+            f"exclusive {len(frames[n]) - frames[n]['ikey14'].isin(shared).sum()}"
         )
 
     rows = []
@@ -359,15 +371,17 @@ def main():
         excl = ~is_shared
 
         log("\n" + "=" * 96)
-        log(f"{name}   n={len(df)}   학습군 {int(tr_mask.sum())} / " f"검증군 {int(te_mask.sum())}")
         log(
-            f"  전용 분자 {int(excl.sum())}개 "
-            f"(학습군 {int((tr_mask & excl).sum())} / "
-            f"검증군 {int((te_mask & excl).sum())})"
+            f"{name}   n={len(df)}   train {int(tr_mask.sum())} / " f"held out {int(te_mask.sum())}"
+        )
+        log(
+            f"  {int(excl.sum())} exclusive molecules "
+            f"(train {int((tr_mask & excl).sum())} / "
+            f"held out {int((te_mask & excl).sum())})"
         )
         log("=" * 96)
 
-        # V1 완전 분리 — 학습군도 전용 분자만
+        # V1 fully disjoint - the training set is exclusive molecules too
         r = run_one(
             name,
             X,
@@ -375,31 +389,47 @@ def main():
             tr_mask & excl,
             te_mask,
             "V1",
-            "완전 분리 (학습·검증 모두 전용 분자)",
+            "fully disjoint (train and held-out both exclusive)",
             excl,
             args.reps,
         )
         if r:
             rows.append(r)
-        # V1c 학습군 축소 대조 — V1 의 '표본이 작다' 효과를 분리한다
+        # V1c reduced-training control - isolating V1's 'small sample' effect
         r = run_shrunk(
             name, X, y, tr_mask, np.where(te_mask & excl)[0], int((tr_mask & excl).sum()), args.reps
         )
         if r:
             rows.append(r)
-        # V2 검증군만 분리 — 학습군은 전체
+        # V2 held-out disjoint - the whole training set
         r = run_one(
-            name, X, y, tr_mask, te_mask, "V2", "검증군만 분리 (학습군 전체)", excl, args.reps
+            name,
+            X,
+            y,
+            tr_mask,
+            te_mask,
+            "V2",
+            "held-out disjoint only (full training set)",
+            excl,
+            args.reps,
         )
         if r:
             rows.append(r)
-        # V3 검증군 공유 — V2 의 대조
+        # V3 held-out shared - the control for V2
         r = run_one(
-            name, X, y, tr_mask, te_mask, "V3", "검증군 공유분자 (V2 의 대조)", is_shared, args.reps
+            name,
+            X,
+            y,
+            tr_mask,
+            te_mask,
+            "V3",
+            "held-out shared compounds (control for V2)",
+            is_shared,
+            args.reps,
         )
         if r:
             rows.append(r)
-        # V0 전체 — 본문 값 재현 확인
+        # V0 everything - reproducing the reported values
         r = run_one(
             name,
             X,
@@ -407,7 +437,7 @@ def main():
             tr_mask,
             te_mask,
             "V0",
-            "전체 검증군 (본문 값 재현 확인)",
+            "whole held-out set (reproducing the reported value)",
             np.ones(len(df), dtype=bool),
             args.reps,
         )
@@ -415,17 +445,17 @@ def main():
             rows.append(r)
 
     if not rows:
-        log("\n결과 없음")
+        log("\nno results")
         return
     out = pd.DataFrame(rows)
     out.to_csv(RES / "disjoint_subset.csv", index=False)
 
     log("\n" + "=" * 96)
-    log("요약")
+    log("summary")
     log("=" * 96)
     log(
-        f"{'데이터셋':9s} {'설계':4s} {'검증n':>6s} {'양성/음성':>9s} "
-        f"{'AUROC':>7s} {'ECE':>7s} {'배율':>6s} {'p':>7s} {'기여율':>7s} 비고"
+        f"{'dataset':9s} {'design':4s} {'held n':>6s} {'pos/neg':>9s} "
+        f"{'AUROC':>7s} {'ECE':>7s} {'ratio':>6s} {'p':>7s} {'share':>7s} note"
     )
     log("-" * 96)
     for r in rows:
@@ -434,20 +464,24 @@ def main():
             f"{str(r['n_test_pos'])+'/'+str(r['n_test_neg']):>9s} "
             f"{r['auroc']:7.4f} {r['ece']:7.4f} {r['ece_ratio']:6.2f} "
             f"{r['p_phipson_smyth']:7.4f} {r['share_calib']:6.1f}% "
-            f"{'표본부족' if r['underpowered'] else ''}"
+            f"{'underpowered' if r['underpowered'] else ''}"
         )
     log("-" * 96)
-    log("[읽는 법]")
-    log("  V0 는 본문 값(§8·§7.1)과 맞아야 한다 — 구현 확인용이다.")
-    log("  V2 대 V3 가 핵심이다: 같은 모델을 같은 데이터셋 검증군에")
-    log("  적용하면서 평가 분자만 '전용' 과 '공유' 로 갈랐다. 두 행의")
-    log("  배율·기여율이 비슷하면 겹침이 결론을 만든 것이 아니다.")
-    log("  V1 은 학습군까지 분리해 가장 강한 독립성을 주지만 n 이 작다.")
-    log("  V1 과 V1c 를 나란히 보라: 비슷하면 V1 의 저하는 학습 표본이")
-    log("  작아서 생긴 것이고, V1 이 더 나쁘면 전용 분자 쪽에 추가 요인이 있다.")
-    log("  '표본부족' 행의 수치는 결론에 쓰지 말 것 — n 과 구간 폭이 답이다.")
+    log("[how to read]")
+    log("  V0 has to match the reported values (§8, §7.1) - it checks the implementation.")
+    log("  V2 against V3 is the key: the same model is applied to the same dataset's")
+    log("  held-out set, with only the evaluated molecules split into 'exclusive' and")
+    log("  'shared'. Similar ratios and shares mean the overlap did not produce the conclusion.")
+    log(
+        "  V1 separates the training set as well and gives the strongest independence, at a small n."
+    )
+    log("  Read V1 beside V1c: similar means V1's loss comes from the smaller training")
+    log("  sample; V1 worse means something further is going on with the exclusive molecules.")
+    log(
+        "  Do not use the numbers on an 'underpowered' row in a conclusion - the n and the interval width are the answer."
+    )
     log()
-    log(f"저장: {RES/'disjoint_subset.csv'}")
+    log(f"saved: {RES/'disjoint_subset.csv'}")
     log(f"      {RES/'disjoint_subset_summary.txt'}")
     log.save(RES / "disjoint_subset_summary.txt")
 

@@ -1,20 +1,20 @@
 """
-Brier score Murphy 분해 - 절단연도 민감도 확장
+Murphy decomposition of the Brier score - cut-off year sensitivity.
 
-목적:
-    §5(robustness.py)에서 확인한 "AUROC 격차는 절단연도에 따라 불안정
-    (0.010~0.098)하지만 ECE 배율은 안정적(1.8~3.3배)"이라는 발견을,
-    Brier score 분해(보정 기여도 %)에도 동일하게 적용하여 절단연도에
-    걸쳐 안정적인지 확인한다.
+Purpose:
+    §5 (robustness.py) found that the AUROC gap moves about with the cut-off
+    year (0.010 to 0.098) while the ECE ratio stays put (1.8 to 3.3). This
+    script asks the same question of the Brier decomposition: is the share of
+    the loss carried by calibration stable across cut-offs?
 
-    brier_decomposition.py와 동일한 방법론을 CUTOFF=2005, 2010, 2015
-    세 지점에 반복 적용한다. 새로운 방법론이 아니라 기존 분석의
-    반복이므로 별도 파일로 분리했다.
+    The method is the one in brier_decomposition.py, repeated at CUTOFF =
+    2005, 2010 and 2015. It is a repetition of an existing analysis rather
+    than a new one, which is why it lives in its own file.
 
-사용법:
+Usage:
     python src/brier_decomposition_cutoff.py
 
-출력:
+Output:
     results/brier_decomposition_cutoff.csv
     results/brier_decomposition_cutoff_summary.txt
 """
@@ -127,11 +127,12 @@ def get_temporal_probs(df, cutoff, X, y):
 
 
 def get_random_splits(X, y, n_test):
-    """무작위 분할 N_REPEATS회. 각 회차의 (y, p)를 그대로 반환.
+    """N_REPEATS random splits, returning (y, p) for each one.
 
-    brier_decomposition.py와 동일하게, 풀링하지 않고 회차별로 분해한 뒤
-    평균낸다. 시간분할과 같은 표본 크기에서 재야 reliability의
-    소표본 상향 편향이 양쪽에서 같은 방향으로 작용한다.
+    As in brier_decomposition.py, each repeat is decomposed on its own and the
+    decompositions are averaged rather than pooled. Measuring at the same
+    sample size as the time split makes the small-sample upward bias of
+    reliability act in the same direction on both sides.
     """
     out = []
     rng = np.random.default_rng(SEED)
@@ -146,7 +147,7 @@ def get_random_splits(X, y, n_test):
 
 def run_dataset(name, path):
     if not path.exists():
-        log(f"  {name} 건너뜀: {path} 없음")
+        log(f"  {name} skipped: {path} missing")
         return []
 
     df = load(path)
@@ -156,15 +157,15 @@ def run_dataset(name, path):
     rows = []
     log(f"\n{'='*72}\n{name}\n{'='*72}")
     log(
-        f"{'절단':>6s}{'검증n':>8s}{'무작위%(resolution)':>20s}"
-        f"{'무작위%(reliability)':>20s}{'시간%(resolution)':>18s}"
-        f"{'시간%(reliability)':>18s}"
+        f"{'cutoff':>6s}{'held-out n':>8s}{'random %(resolution)':>20s}"
+        f"{'random %(reliability)':>20s}{'time %(resolution)':>18s}"
+        f"{'time %(reliability)':>18s}"
     )
 
     for cutoff in CUTOFFS:
         res_t = get_temporal_probs(df, cutoff, X, y)
         if res_t is None:
-            log(f"  절단 {cutoff}: 표본 부족, 건너뜀")
+            log(f"  cutoff {cutoff}: too few compounds, skipped")
             continue
         y_t, p_t = res_t
         splits = get_random_splits(X, y, n_test=len(y_t))
@@ -184,9 +185,9 @@ def run_dataset(name, path):
 
         log(f"{cutoff:>6d}{len(y_t):>8d}{pct_res:>20.1f}{pct_rel:>20.1f}" f"{'':>18s}{'':>18s}")
         log(
-            f"  -> Brier 악화 중 보정(reliability) 기여 {pct_rel:.1f}%, "
-            f"판별력(resolution) 기여 {pct_res:.1f}% "
-            f"(비율 {d_reliability/d_resolution if d_resolution>0 else float('inf'):.2f}배)"
+            f"  -> of the loss in Brier, reliability carries {pct_rel:.1f}%, "
+            f"resolution carries {pct_res:.1f}% "
+            f"(ratio {d_reliability/d_resolution if d_resolution>0 else float('inf'):.2f})"
         )
 
         rows.append(
@@ -208,16 +209,20 @@ def run_dataset(name, path):
     if rows:
         pcts = [r["pct_from_reliability"] for r in rows]
         log(
-            f"\n  절단연도별 보정 기여도 범위: {min(pcts):.1f}% ~ {max(pcts):.1f}% "
-            f"(변동폭 {max(pcts)-min(pcts):.1f}%p)"
+            f"\n  calibration share across cut-offs: {min(pcts):.1f}% to {max(pcts):.1f}% "
+            f"(spread {max(pcts)-min(pcts):.1f} pp)"
         )
 
     return rows
 
 
 def main():
-    log("Brier 분해 절단연도 민감도: 보정 기여도가 절단연도에 걸쳐 안정적인지 확인")
-    log("무작위 기준 = 분할별 분해 후 평균 (brier_decomposition.py의 주 분석과 동일)\n")
+    log(
+        "Brier decomposition, cut-off sensitivity: is the calibration share stable across cut-offs?"
+    )
+    log(
+        "Random baseline = decompose each split, then average (as in the main analysis of brier_decomposition.py)\n"
+    )
 
     all_rows = []
     all_rows += run_dataset("DILIrank", PROC / "dilirank2_with_year.csv")
@@ -228,7 +233,7 @@ def main():
     (RES / "brier_decomposition_cutoff_summary.txt").write_text(
         "\n".join(log_lines), encoding="utf-8"
     )
-    log(f"\n저장: {RES/'brier_decomposition_cutoff.csv'}")
+    log(f"\nsaved: {RES/'brier_decomposition_cutoff.csv'}")
     log(f"      {RES/'brier_decomposition_cutoff_summary.txt'}")
 
 

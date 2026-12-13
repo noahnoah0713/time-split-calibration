@@ -1,20 +1,20 @@
-DICTrank 큐레이션 재현 점검 — 원자료에서 다시 돌려 분석집합과 대조
+DICTrank curation reproduction check - re-run from the source and compared with the analysis set
 ======================================================================
-환경: RDKit 2026.09.1 / pandas 2.3.3 / Python 3.10.12
+environment: RDKit 2026.03.5 / pandas 3.0.5 / Python 3.11.14
 
-  원자료 행                     1318
-  라벨 이진화 후                1184
-  SMILES 확보(캐시 적중)        1087   (Methods: 1087)
-  표준화 통과                   1057
-  중복 제거(14자리 키)           945   (당시 경로: 968)
-  승인연도 확보                  932
-  라벨 충돌 키 제외 후           919
+  source rows                    1318
+  after binarisation             1184
+  SMILES found (cache hit)       1087   (Methods: 1087)
+  passed standardisation         1057
+  deduplicated (14-char key)      945   (the path taken then: 968)
+  approval year found             932
+  after removing conflicted keys   919
 
-  저장된 분석집합                919
-  겹치는 화합물                  919
-  재현본에만 있는 것               0
-  저장본에만 있는 것               0
+  stored analysis set             919
+  compounds in both               919
+  only in the reproduction          0
+  only in the stored set            0
 
-판정: 화합물 집합이 완전히 같다. 지금 코드로 원자료에서 다시 돌려도
-      분석집합이 그대로 나온다. 중간 수치가 다른 것은 탄소 규칙이
-      별도 필터에서 표준화 안으로 옮겨간 탓이며, 결과를 바꾸지 않는다.
+verdict: the sets of compounds are identical. Re-running from the source with
+      the current code gives the same analysis set. The intermediate counts
+      differ because the carbon rule moved from a separate filter into standardisation, and that does not change the result.

@@ -1,17 +1,18 @@
 cff-version: 1.2.0
 title: >-
-  Beyond AUROC: quantifying calibration collapse in time-split
-  validation of hepatotoxicity and cardiotoxicity models
+  AUROC survives, calibration fails: time-split validation of
+  models for drug-induced liver injury and cardiotoxicity
 message: Please cite this software using the metadata in this record.
 type: software
 authors:
   - family-names: Lee
     given-names: Noah
     alias: 이노아
+    orcid: "https://orcid.org/0009-0009-7176-3287"
 version: v1.0
 date-released: "2026-10-27"
-# 개념 DOI 를 적는다. 버전 DOI 는 릴리스마다 Zenodo 가 새로 만들므로
-# 여기에 박아 두면 바로 낡는다 (v0.1 의 버전 DOI 가 그랬다).
+# The concept DOI is recorded here. A version DOI is minted anew by Zenodo for each release,
+# so fixing one here goes stale immediately (as v0.1's version DOI did).
 doi: 10.5281/zenodo.23583593
 license: MIT
 repository-code: "https://github.com/noahnoah0713/calibration-collapse-time-split"

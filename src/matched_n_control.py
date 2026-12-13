@@ -1,54 +1,59 @@
 """
-표본크기 일치 유병률 대조군 + 순열 횟수 증대 (2026-09-28)
+Prevalence control matched on sample size, with more permutations (2026-09-28).
 
-왜 필요한가
-----------
-§7 은 "무작위 분할을 시간분할과 동일한 검증군 크기로 분해한다 — 양쪽 열이 같은
-표본 크기 위에 있다" 를 설계 원칙으로 선언한다. 그런데 §7.1·§8 의 R2·R3 는
-유병률을 부표집으로 맞추는 과정에서 대조군 n 이 줄어든다:
+Why this is needed
+------------------
+§7 states the design principle: the random split is decomposed at the same
+held-out size as the time split, so both columns sit on the same sample size.
+But R2 and R3 in §7.1 and §8 shrink the control's n while subsampling to
+match prevalence:
 
-    DILIrank  대조군 n=92   대 시간분할 n=156
-    DICTrank  대조군 n=189  대 시간분할 n=267
+    DILIrank  control n=92   against time split n=156
+    DICTrank  control n=189  against time split n=267
 
-ECE·reliability·resolution 은 모두 구간당 표본 수에 의존해 위로 편향되는
-통계량(δ ≈ Σ o_b(1-o_b)/N)이므로 두 결과가 따라온다:
+ECE, reliability and resolution are all biased upward by small per-bin counts
+(delta = sum o_b(1-o_b)/N), which has two consequences:
 
-  (1) 순열 p 가 무효다. 관측값은 n=156 에서, 귀무분포 200개는 n=92 에서
-      계산됐다. 귀무가설이 참이어도 두 분포가 다르므로 이 p 는
-      "차이 없음" 에 대한 p 가 아니다.
-  (2) 보정 기여율이 편향된다. Δrel = rel_T - rel_C 는 (δ_T - δ_C) 만큼
-      하향, Δres 는 그만큼 상향 편향되고 분모는 상쇄되므로,
-      비율만 |Δδ|/분모 만큼 하향 편향된다. 즉 헤드라인 80.6% / 53.6% 는
-      실제보다 낮게 보고돼 있을 가능성이 높다.
+  (1) The permutation p is invalid. The observed value comes from n=156 and
+      the 200 null draws from n=92. The two distributions differ even when
+      the null is true, so this p is not a p for 'no difference'.
+  (2) The calibration share is biased. d_rel = rel_T - rel_C is biased down
+      by (delta_T - delta_C) and d_res up by the same amount; the
+      denominator cancels, so the share alone is biased down by
+      |d_delta|/denominator. The headline 80.6% / 53.6% is therefore likely
+      to be reported lower than it is.
 
-해결
-----
-시간분할 검증군도 대조군과 같은 n 으로 무복원 부표집한다. 시간분할 검증군은
-이미 목표 유병률(30.8% / 61.4%)이므로 층화 부표집만 하면 유병률이 보존된다.
-그러면 양쪽이 같은 n 이 되어 편향이 상쇄되고 순열 p 가 유효해진다.
+The fix
+-------
+Subsample the time-split held-out set, without replacement, to the control's
+n. The held-out set already sits at the target prevalence (30.8% / 61.4%), so
+a stratified subsample preserves it. Both sides then share an n, the bias
+cancels and the permutation p becomes valid.
 
-동시에 순열 횟수를 200 → 2000 으로 올린다. 200회에서는 p 하한이
-1/201 = 0.0050 이라, 5σ 수준 증거(§13 시대 분류기)와 p≈0.03 수준 증거
-(§8 DICTrank R3)가 같은 숫자로 인쇄된다.
+The permutation count goes from 200 to 2000 at the same time. At 200 the
+floor on p is 1/201 = 0.0050, which prints five-sigma evidence (the era
+classifier of §13) and p about 0.03 evidence (DICTrank R3 in §8) as the same
+number.
 
-실험
-----
-  M1. R1/R2/R3 × {기존 방식, n 일치 방식} — ECE 배율과 p
-  M2. R1/R2/R3 × n 일치 — Brier 분해 보정 기여율 (2항·3항 분모)
-  M3. 시대 분류기 순열 2000회 (§13(가) 재계산)
+The experiments
+---------------
+  M1. R1/R2/R3 x {the old way, the n-matched way} - ECE ratio and p
+  M2. R1/R2/R3 x n-matched - the calibration share of the Brier
+      decomposition (two-term and three-term denominators)
+  M3. 2000 permutations of the era classifier (§13(a) recomputed)
 
-사용법
+Usage
+-----
+    python src/matched_n_control.py --skip-era      # M1 and M2 only, about 25 min  <- start here
+    python src/matched_n_control.py --perm 1000     # with M3, 4-5 hours (use nohup)
+    python src/matched_n_control.py --quick         # reps 30 / perm 100, a plumbing check (2-3 min)
+
+Each M3 permutation needs five 5-fold XGBoost fits, so 1000 of them takes
+over two hours per dataset. M1 and M2 are what corrects the headline numbers,
+so run those first with --skip-era and leave M3 for overnight.
+
+Output
 ------
-    python src/matched_n_control.py --skip-era      # M1·M2 만, 약 25분  <- 먼저 이것
-    python src/matched_n_control.py --perm 1000     # M3 까지, 약 4~5시간 (nohup 권장)
-    python src/matched_n_control.py --quick         # reps 30 / perm 100, 배관 점검용 (2~3분)
-
-M3 은 순열 1회당 5-fold XGBoost 학습 5번이 필요해 1000회면 데이터셋당 2시간이
-넘는다. M1·M2 가 헤드라인 수치를 고치는 쪽이므로 --skip-era 로 먼저 돌리고,
-M3 은 밤에 따로 돌리는 것을 권한다.
-
-출력
-----
     results/matched_n_control.csv
     results/matched_n_control_summary.txt
 """
@@ -71,9 +76,9 @@ RES.mkdir(exist_ok=True)
 log = S.Log()
 
 
-# ------------------------------------------------------------ 층화 부표집
+# ------------------------------------------------------------ stratified subsample
 def stratified_subsample(y, idx, n_target, rng):
-    """idx 에서 n_target 개를 뽑되 양성률을 최대한 보존한다(무복원)."""
+    """Draw n_target from idx without replacement, preserving the positive rate as far as possible."""
     pos = idx[y[idx] == 1]
     neg = idx[y[idx] == 0]
     rate = len(pos) / len(idx)
@@ -91,7 +96,7 @@ def stratified_subsample(y, idx, n_target, rng):
 
 
 def bin_noise(y, p, n_bins=S.N_BINS):
-    """구간잡음 편향 δ = Σ_b n_b/N · o_b(1-o_b)/n_b = Σ_b o_b(1-o_b)/N"""
+    """Per-bin noise bias delta = sum_b n_b/N . o_b(1-o_b)/n_b = sum_b o_b(1-o_b)/N"""
     edges = np.linspace(0, 1, n_bins + 1)
     N = len(p)
     tot = 0.0
@@ -116,8 +121,8 @@ def run_prevalence(name, path, reps):
     rate_tr = float(y[tr].mean())
 
     log("=" * 100)
-    log(f"{name}   학습 {int(tr.sum())} / 검증 {n_test}")
-    log(f"  검증군 양성률 {rate_t:.4f}  학습군 양성률 {rate_tr:.4f}")
+    log(f"{name}   train {int(tr.sum())} / held-out {n_test}")
+    log(f"  held-out positive rate {rate_t:.4f}  training positive rate {rate_tr:.4f}")
     log("=" * 100)
 
     m = S.make_model().fit(X[tr], y[tr])
@@ -125,10 +130,10 @@ def run_prevalence(name, path, reps):
     ece_T_full = S.ece(y[te], p_te_full)
     dec_T_full = S.decompose(y[te], p_te_full)
     log(
-        f"\n  [T 전체] n={n_test}  ECE {ece_T_full:.4f}  "
+        f"\n  [T, whole] n={n_test}  ECE {ece_T_full:.4f}  "
         f"AUROC {roc_auc_score(y[te], p_te_full):.4f}  "
         f"rel {dec_T_full['reliability']:.4f}  res {dec_T_full['resolution']:.4f}  "
-        f"구간잡음 δ {bin_noise(y[te], p_te_full):.4f}"
+        f"bin noise delta {bin_noise(y[te], p_te_full):.4f}"
     )
 
     rows = []
@@ -137,7 +142,7 @@ def run_prevalence(name, path, reps):
         ("R2", rate_t, None),
         ("R3", rate_t, rate_tr),
     ):
-        # --- 대조군 200회 ---
+        # --- 200 control repeats ---
         ece_c, rel_c, res_c, unc_c, n_c, auc_c, dlt_c = [], [], [], [], [], [], []
         for i in range(reps):
             r = np.random.default_rng(S.SEED + i)
@@ -161,7 +166,7 @@ def run_prevalence(name, path, reps):
             dlt_c.append(bin_noise(y[ti], pp))
         n_ctrl = int(round(float(np.mean(n_c))))
 
-        # --- 관측 쪽: (a) 전체 n, (b) 대조군과 같은 n 으로 부표집 ---
+        # --- the observed side: (a) the whole n, (b) subsampled to the control's n ---
         ece_Tm, rel_Tm, res_Tm, unc_Tm, dlt_Tm = [], [], [], [], []
         if n_ctrl < n_test:
             for i in range(reps):
@@ -186,43 +191,43 @@ def run_prevalence(name, path, reps):
         def share(dr, ds):
             return 100 * dr / (dr + ds) if (dr + ds) else np.nan
 
-        # 기존 방식 (관측=전체 n, 대조군=축소 n)
+        # the old way (observed at the whole n, control at the reduced n)
         dR_old = dec_T_full["reliability"] - float(np.mean(rel_c))
         dS_old = float(np.mean(res_c)) - dec_T_full["resolution"]
         ratio_old = ece_T_full / float(np.mean(ece_c))
         r_ge_old = int(sum(1 for e in ece_c if e >= ece_T_full))
         p_old = (1 + r_ge_old) / (1 + len(ece_c))
 
-        # n 일치 방식 (양쪽 모두 n_ctrl)
+        # the n-matched way (both at n_ctrl)
         ece_Tm_mean = float(np.mean(ece_Tm))
         dR_new = float(np.mean(rel_Tm)) - float(np.mean(rel_c))
         dS_new = float(np.mean(res_c)) - float(np.mean(res_Tm))
         ratio_new = ece_Tm_mean / float(np.mean(ece_c))
-        # p: 부표집 관측분포의 중앙값을 관측값으로 사용 (보수적)
+        # p: the median of the subsampled observed distribution is used as the observed value (conservative)
         obs_med = float(np.median(ece_Tm))
         r_ge_new = int(sum(1 for e in ece_c if e >= obs_med))
         p_new = (1 + r_ge_new) / (1 + len(ece_c))
 
-        log(f"\n[{base}]  유효 {len(ece_c)}/{reps} 회   대조군 n={n_ctrl}")
+        log(f"\n[{base}]  {len(ece_c)}/{reps} valid   control n={n_ctrl}")
         log(
-            f"    대조군       ECE {np.mean(ece_c):.4f} ± {np.std(ece_c):.4f}"
+            f"    control      ECE {np.mean(ece_c):.4f} +- {np.std(ece_c):.4f}"
             f"   rel {np.mean(rel_c):.4f}  res {np.mean(res_c):.4f}"
             f"   δ {np.mean(dlt_c):.4f}"
         )
         log(
-            f"    [기존] 관측 n={n_test}  ECE {ece_T_full:.4f}"
-            f"   배율 {ratio_old:.2f}   p {p_old:.4f}"
-            f"   보정기여 {share(dR_old, dS_old):.1f}%"
+            f"    [old]     observed n={n_test}  ECE {ece_T_full:.4f}"
+            f"   ratio {ratio_old:.2f}   p {p_old:.4f}"
+            f"   calibration share {share(dR_old, dS_old):.1f}%"
         )
         log(
-            f"    [일치] 관측 n={n_ctrl}   ECE {ece_Tm_mean:.4f} (중앙 {obs_med:.4f})"
-            f"   배율 {ratio_new:.2f}   p {p_new:.4f}"
-            f"   보정기여 {share(dR_new, dS_new):.1f}%"
+            f"    [matched] observed n={n_ctrl}   ECE {ece_Tm_mean:.4f} (median {obs_med:.4f})"
+            f"   ratio {ratio_new:.2f}   p {p_new:.4f}"
+            f"   calibration share {share(dR_new, dS_new):.1f}%"
             f"   δ {np.mean(dlt_Tm):.4f}"
         )
         log(
-            f"    δ 차이(관측−대조) 기존 {bin_noise(y[te],p_te_full)-np.mean(dlt_c):+.4f}"
-            f"  → 일치 {np.mean(dlt_Tm)-np.mean(dlt_c):+.4f}"
+            f"    delta difference (observed - control) old {bin_noise(y[te],p_te_full)-np.mean(dlt_c):+.4f}"
+            f"  -> matched {np.mean(dlt_Tm)-np.mean(dlt_c):+.4f}"
         )
 
         rows.append(
@@ -259,7 +264,7 @@ def run_prevalence(name, path, reps):
     return rows
 
 
-# ------------------------------------------------------------ M3 시대 분류기 순열 증대
+# ------------------------------------------------------------ M3 more era-classifier permutations
 def run_era(name, path, n_perm):
     from sklearn.model_selection import StratifiedKFold
 
@@ -277,27 +282,27 @@ def run_era(name, path, n_perm):
 
     obs = cv_auc(era)
     log("=" * 100)
-    log(f"{name}  시대 분류기 순열 {n_perm}회   관측 AUC {obs:.4f}")
+    log(f"{name}  era classifier, {n_perm} permutations   observed AUC {obs:.4f}")
     log("=" * 100)
     null = []
     for i in range(n_perm):
         r = np.random.default_rng(S.SEED + i)
         null.append(cv_auc(r.permutation(era), seed=S.SEED))
         if (i + 1) % max(1, n_perm // 10) == 0:
-            log(f"    {i+1}/{n_perm}  귀무평균 {np.mean(null):.4f}")
+            log(f"    {i+1}/{n_perm}  null mean {np.mean(null):.4f}")
     null = np.array(null)
     r_ge = int((null >= obs).sum())
     p = (1 + r_ge) / (1 + len(null))
     log(
-        f"  귀무 평균 {null.mean():.4f} (SD {null.std():.4f})  "
+        f"  null mean {null.mean():.4f} (SD {null.std():.4f})  "
         f"2.5–97.5 {np.percentile(null,2.5):.4f}–{np.percentile(null,97.5):.4f}"
     )
     log(
-        f"  관측값 이상 {r_ge}/{len(null)}   p (Phipson–Smyth) = {p:.6f}"
-        f"   하한 1/{len(null)+1} = {1/(len(null)+1):.6f}"
+        f"  at or above the observed value {r_ge}/{len(null)}   p (Phipson-Smyth) = {p:.6f}"
+        f"   floor 1/{len(null)+1} = {1/(len(null)+1):.6f}"
     )
     z = (obs - null.mean()) / null.std() if null.std() else np.nan
-    log(f"  귀무 SD 기준 z = {z:.1f}")
+    log(f"  z against the null SD = {z:.1f}")
     return dict(
         dataset=name,
         era_auc=obs,
@@ -319,14 +324,16 @@ def main():
     ap.add_argument(
         "--skip-era",
         action="store_true",
-        help="M3(시대 분류기 순열) 생략. M1·M2 만 약 25분에 끝난다.",
+        help="M3 (era classifier permutations) skipped. M1 and M2 finish in about 25 minutes.",
     )
     a = ap.parse_args()
     if a.quick:
         a.reps, a.perm = 30, 100
 
-    log("표본크기 일치 유병률 대조군 + 순열 횟수 증대")
-    log(f"대조군 반복 {a.reps}회, 시대분류 순열 {a.perm}회, seed {S.SEED}, 절단 {S.CUTOFF}")
+    log("Prevalence control matched on sample size, with more permutations")
+    log(
+        f"{a.reps} control repeats, {a.perm} era-classifier permutations, seed {S.SEED}, cut-off {S.CUTOFF}"
+    )
     log("")
 
     rows = []
@@ -343,12 +350,12 @@ def main():
         pd.DataFrame(era).to_csv(RES / "matched_n_era_permutation.csv", index=False)
 
     log("=" * 100)
-    log("판정")
+    log("verdict")
     log("=" * 100)
     log("")
     log(
-        f"{'데이터셋':10s} {'대조군':5s} {'배율(기존)':>10s} {'배율(일치)':>10s}"
-        f" {'p(기존)':>9s} {'p(일치)':>9s} {'기여(기존)':>10s} {'기여(일치)':>10s}"
+        f"{'dataset':10s} {'control':5s} {'ratio (old)':>10s} {'ratio (match)':>10s}"
+        f" {'p (old)':>9s} {'p (match)':>9s} {'share (old)':>10s} {'share (match)':>10s}"
     )
     log("-" * 100)
     for r in rows:
@@ -358,20 +365,22 @@ def main():
             f" {r['share_old']:9.1f}% {r['share_new']:9.1f}%"
         )
     log("")
-    log("[읽는 법] '일치' 열이 양쪽 n 을 맞춘 값이다. 기여율이 '일치' 에서 올라가면")
-    log("          기존 헤드라인(80.6% / 53.6%)이 표본크기 차이 때문에 하향 편향돼")
-    log("          있었다는 뜻이다. 배율은 반대로 내려갈 수 있다(대조군 ECE 가 더는")
-    log("          작은 n 으로 부풀려지지 않으므로). 두 방향 모두 정상이다.")
+    log("[how to read] The 'match' columns put both sides at the same n. A share that")
+    log("              rises under 'match' means the earlier headline (80.6% / 53.6%)")
+    log("              was biased down by the difference in sample size. The ratio can")
+    log(
+        "              fall instead, since the control ECE is no longer inflated by a small n. Both are expected."
+    )
     if era:
         log("")
         for e in era:
             log(
-                f"{e['dataset']:10s} 시대분류 AUC {e['era_auc']:.4f}  "
-                f"p {e['p']:.6f} (하한 {e['p_floor']:.6f})  z {e['z']:.1f}"
+                f"{e['dataset']:10s} era classifier AUC {e['era_auc']:.4f}  "
+                f"p {e['p']:.6f} (floor {e['p_floor']:.6f})  z {e['z']:.1f}"
             )
-        log("  p 가 하한에서 떨어졌으면 §15 FDR 에서 여유가 생긴다.")
+        log("  A p that has come off the floor leaves room in the §15 FDR correction.")
     log("")
-    log(f"저장: {RES/'matched_n_control.csv'}")
+    log(f"saved: {RES/'matched_n_control.csv'}")
     if era:
         log(f"      {RES/'matched_n_era_permutation.csv'}")
     log(f"      {RES/'matched_n_control_summary.txt'}")

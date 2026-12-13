@@ -1,43 +1,43 @@
-"""§15 의 가족에서 빠져 있던 검정을 전부 편입한다 — 한계 19번.
+"""Bring every test left out of the §15 families back in - limitation 19.
 
-왜 필요한가
-----------
-한계 19번은 이렇게 적혀 있다.
+Why this is needed
+------------------
+Limitation 19 reads:
 
-    "§12.2·§13.5 의 p 값은 §15 의 어느 가족에도 들어가 있지 않다
-     (§15.1-4). 그래서 두 절의 근거는 효과크기(ECE 배율)로 쓰고 p 는
-     보조로만 썼다."
+    "The p-values of §12.2 and §13.5 belong to none of the families of §15
+     (§15.1-4). The evidence in those two sections is therefore used as an
+     effect size (the ECE ratio), with the p as support only."
 
-"가족에 넣지 않았으니 보조로만 쓴다" 는 회피다. 심사자는 "왜 그 p 들만
-보정 밖에 두었나" 를 묻는다. 그래서 빼지 않고 넣고, 넣었을 때 무엇이
-살아남는지 센다. 유의성을 지키는 것이 목적이 아니라 결론이 바뀌는지 보는
-것이 목적이다.
+'Not in a family, so used as support only' is an evasion. The referee asks
+why those p-values alone were left outside the correction. So they are
+brought in rather than left out, and what survives is counted. The aim is
+not to keep the significance but to see whether the conclusion changes.
 
-무엇을 편입하는가
----------------
-    §12.2  역방향 시간분할 순열검정   (reverse_split.csv)
-    §13.5  비시간 축 분할 순열검정    (shift_matched_split.csv)
-    §11.1  Mondrian conformal 클래스별 커버리지 단측 z
-           (mondrian_conformal.csv — z 를 정규근사 p 로 바꾼다)
+What is brought in
+------------------
+    §12.2  permutation test of the reversed time split  (reverse_split.csv)
+    §13.5  permutation tests of non-temporal splits     (shift_matched_split.csv)
+    §11.1  one-sided z for Mondrian conformal per-class coverage
+           (mondrian_conformal.csv - the z is turned into a normal-approximation p)
 
-음성 대조군 행(§13.5 의 R. 무작위, §12.2 의 정방향 참고)도 빼지 않고
-넣는다. 가족이 커지면 보정이 더 보수적이 되므로 넣는 쪽이 자기에게 불리한
-선택이다.
+The negative control rows (R. random in §13.5, the forward reference in
+§12.2) are brought in as well. A larger family makes the correction more
+conservative, so including them works against the result.
 
-가족 구성 셋
-----------
-    기존   §15 의 1·2·3군 (비교 기준, 그대로 둔다)
-    F4     빠져 있던 검정만 모은 새 가족
-    F0     기존 세 가족 + F4 를 한 가족으로 합친 것 (가장 보수적)
+Three family structures
+-----------------------
+    existing  families 1, 2 and 3 of §15 (the reference, left as they are)
+    F4        a new family of the tests that were left out
+    F0        the three existing families and F4 as one family (the most conservative)
 
-모델을 다시 적합하지 않는다 — 저장된 p 와 z 만 쓴다.
+No model is refitted - only the stored p and z values are used.
 
-사용법
-------
+Usage
+-----
     python src/fdr_all_tests.py
 
-출력
-----
+Output
+------
     results/fdr_all_tests.csv
     results/fdr_all_tests_summary.txt
 """
@@ -51,7 +51,7 @@ import pandas as pd
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RES = os.path.join(ROOT, "results")
 ALPHA = 0.05
-# 편입하는 절 — 출력 순서를 고정한다.
+# the sections brought in - the output order is fixed.
 SECS = ("§11.1", "§12.2", "§13.5", "§18", "§21", "§24")
 
 
@@ -71,7 +71,7 @@ log = _Log()
 
 
 def bh(ps):
-    """Benjamini-Hochberg q — verify9.py 의 bh() 와 같은 구현."""
+    """Benjamini-Hochberg q - the same implementation as bh() in verify9.py."""
     n = len(ps)
     idx = sorted(range(n), key=lambda i: ps[i])
     q = [0.0] * n
@@ -85,7 +85,7 @@ def bh(ps):
 
 
 def norm_sf(z):
-    """P(Z > z) — scipy 없이 erfc 로 계산한다."""
+    """P(Z > z), computed with erfc rather than scipy."""
     return 0.5 * math.erfc(z / math.sqrt(2.0))
 
 
@@ -94,7 +94,7 @@ def cv(n):
 
 
 def collect():
-    """편입할 검정 목록. (절, 데이터셋, 검정이름, p, 비고)"""
+    """The tests to bring in: (section, dataset, test name, p, note)."""
     rows = []
     rs = cv("reverse_split.csv")
     for _, r in rs.iterrows():
@@ -106,7 +106,7 @@ def collect():
                 str(r.dataset),
                 "%s %s" % (str(r.direction), str(r.setting)),
                 float(r.p_phipson_smyth),
-                "순열 %d회" % int(r.n_rep_valid),
+                "%d permutations" % int(r.n_rep_valid),
             )
         )
     sm = cv("shift_matched_split.csv")
@@ -119,7 +119,7 @@ def collect():
                 str(r.dataset),
                 str(r.split),
                 float(r.p_phipson_smyth),
-                "순열 %d회" % int(r.n_rep_valid),
+                "%d permutations" % int(r.n_rep_valid),
             )
         )
     for fn, sec, labs in (
@@ -137,14 +137,14 @@ def collect():
                     str(r.dataset),
                     " ".join(str(r[c]) for c in labs),
                     float(r.p_phipson_smyth),
-                    "순열 %d회" % int(r.n_rep_valid),
+                    "%d permutations" % int(r.n_rep_valid),
                 )
             )
     md = cv("mondrian_conformal.csv")
     md = md[md.arm.str.startswith("A.")]
     for _, r in md.iterrows():
         tgt = 1.0 - float(r.alpha)
-        for cls, ck, nk in (("양성", "cov_pos", "n_pos"), ("음성", "cov_neg", "n_neg")):
+        for cls, ck, nk in (("positive", "cov_pos", "n_pos"), ("negative", "cov_neg", "n_neg")):
             n = float(r[nk])
             if n <= 0:
                 continue
@@ -154,23 +154,23 @@ def collect():
                 (
                     "§11.1",
                     str(r.dataset),
-                    "%s 목표 %.0f%% %s 클래스 커버리지" % (str(r.method), tgt * 100, cls),
+                    "%s %.0f%% target %s-class coverage" % (str(r.method), tgt * 100, cls),
                     norm_sf(-z),
-                    "단측 z=%+.2f, n=%d" % (z, int(n)),
+                    "one-sided z=%+.2f n=%d" % (z, int(n)),
                 )
             )
     return rows
 
 
 def main():
-    log("§15 의 가족에서 빠져 있던 검정을 전부 편입한다 — 한계 19번")
-    log("모델을 다시 적합하지 않는다. 저장된 p 와 z 만 쓴다. α = %.2f" % ALPHA)
+    log("Bringing every test left out of the §15 families back in - limitation 19")
+    log("No model is refitted. Only the stored p and z values are used. alpha = %.2f" % ALPHA)
     log("")
 
     mc = cv("multiple_comparison_correction.csv")
     new = collect()
     log(
-        "편입 대상 %d건 (%s), 기존 %d건 → 합계 %d건"
+        "%d tests brought in (%s), %d existing -> %d in total"
         % (
             len(new),
             " · ".join("%s %d" % (sc, sum(1 for x in new if x[0] == sc)) for sc in SECS),
@@ -180,13 +180,13 @@ def main():
     )
     log("")
 
-    # ---- F4 — 빠져 있던 검정만
+    # ---- F4 - the tests that were left out
     q4 = bh([x[3] for x in new])
 
-    # ---- F0 — 전부 한 가족
+    # ---- F0 - everything in one family
     all_p = list(mc.p) + [x[3] for x in new]
     all_lab = [
-        ("%s" % r.family, str(r.dataset), str(r.test), float(r.p), "기존") for _, r in mc.iterrows()
+        ("%s" % r.family, str(r.dataset), str(r.test), float(r.p), "seen") for _, r in mc.iterrows()
     ] + [(x[0], x[1], x[2], x[3], x[4]) for x in new]
     q0 = bh(all_p)
 
@@ -212,13 +212,13 @@ def main():
     d = pd.DataFrame(out)
     d.to_csv(os.path.join(RES, "fdr_all_tests.csv"), index=False)
 
-    # ---- 표 1: 새 가족 F4
+    # ---- table 1: the new family F4
     log("=" * 112)
-    log("F4 — 빠져 있던 검정만 모은 가족 (%d건)" % len(new))
+    log("F4 - the family of tests that were left out (%d)" % len(new))
     log("=" * 112)
     log(
         "%-7s %-9s %-44s %9s %9s %9s %6s"
-        % ("절", "데이터셋", "검정", "p", "q (F4)", "q (F0)", "F4 유의")
+        % ("section", "dataset", "test", "p", "q (F4)", "q (F0)", "significant in F4")
     )
     log("-" * 112)
     g = d[d.newly_included].sort_values("p")
@@ -232,23 +232,23 @@ def main():
                 r.p,
                 r.q_F4,
                 r.q_F0,
-                "예" if r.sig_F4 else "아니오",
+                "yes" if r.sig_F4 else "no",
             )
         )
     log("")
 
-    # ---- 표 2: 기존 결론이 F0 에서 살아남는가
+    # ---- table 2: do the existing conclusions survive F0?
     log("=" * 112)
-    log("F0 — 전부 한 가족으로 합쳤을 때 기존 %d건의 결론 변화" % len(mc))
+    log("F0 - what happens to the %d existing conclusions when everything is one family" % len(mc))
     log("=" * 112)
     old = d[~d.newly_included].copy()
-    # sig_existing 열은 새 행에 None 이 들어가 object dtype 이 된다.
-    # ~ 연산이 정수 보수로 동작해 개수가 음수로 나왔다 (2026-10-20).
+    # The sig_existing column takes None on the new rows and becomes object dtype.
+    # The ~ operator then acts as integer complement and the count came out negative (2026-10-20).
     old["sig_existing"] = old.sig_existing.astype(bool)
     old["sig_F0"] = old.sig_F0.astype(bool)
     flip = old[old.sig_existing & ~old.sig_F0]
     gain = old[~old.sig_existing & old.sig_F0]
-    log("%-22s %-44s %9s %9s %9s" % ("가족", "검정", "p", "q (기존)", "q (F0)"))
+    log("%-22s %-44s %9s %9s %9s" % ("family", "test", "p", "q (existing)", "q (F0)"))
     log("-" * 112)
     for _, r in old[old.sig_existing].sort_values("p").iterrows():
         log(
@@ -259,32 +259,33 @@ def main():
                 r.p,
                 r.q_existing,
                 r.q_F0,
-                "" if r.sig_F0 else "   ← 유의성 상실",
+                "" if r.sig_F0 else "   <- significance lost",
             )
         )
     log("")
     log(
-        "  기존 유의 %d건 중 F0 에서 유의성을 잃는 것: %d건"
+        "  of the %d significant under the existing families, %d lose significance under F0"
         % (int(old.sig_existing.sum()), len(flip))
     )
     log(
-        "  기존 비유의 %d건 중 F0 에서 유의해지는 것: %d건"
+        "  of the %d not significant under the existing families, %d become significant under F0"
         % (int((~old.sig_existing).sum()), len(gain))
     )
     log("")
 
-    # ---- 판정
+    # ---- verdict
     log("=" * 112)
-    log("판정")
+    log("verdict")
     log("=" * 112)
     _n4 = int(g.sig_F4.sum())
     log(
-        "1. 빠져 있던 %d건을 한 가족으로 보정하면 %d건이 유의하다(α=%.2f)." % (len(new), _n4, ALPHA)
+        "1. Correcting the %d tests that were left out as one family leaves %d significant (alpha=%.2f)."
+        % (len(new), _n4, ALPHA)
     )
     for src in SECS:
         _a = g[g.source == src]
         log(
-            "   %s — %d건 중 %d건 유의%s"
+            "   %s - %d of %d significant%s"
             % (
                 src,
                 len(_a),
@@ -301,13 +302,13 @@ def main():
         )
     log("")
     log(
-        "2. 전부 한 가족(F0, %d건)으로 합쳐도 기존 결론은 %s."
+        "2. Pooling everything into one family (F0, %d tests) leaves the existing conclusions %s."
         % (
             len(all_p),
             (
-                "그대로다"
+                "unchanged"
                 if len(flip) == 0
-                else "%d건이 유의성을 잃는다 — %s"
+                else "with %d losing significance - %s"
                 % (
                     len(flip),
                     ", ".join("%s %s" % (r.dataset, r.test[:30]) for _, r in flip.iterrows()),
@@ -316,51 +317,55 @@ def main():
         )
     )
     log("")
-    # §11.1 은 두 절차를 함께 싣는다. 주변형의 음성 클래스 z 는 §11 이 이미
-    # 보고한 붕괴 자체이므로 매우 유의하고, 새 주장은 Mondrian 쪽이다.
-    # 둘을 뭉쳐서 "유의한 것이 있다" 고 쓰면 새 주장이 유의한 것처럼 읽힌다.
+    # §11.1 carries two procedures at once. The negative-class z of the marginal
+    # procedure is the collapse §11 already reported, so it is strongly significant,
+    # while the new claim is the Mondrian one. Pooling them would make the new claim read as significant.
     _mon = g[(g.source == "§11.1") & g.test.str.startswith("Mondrian")]
-    _mar = g[(g.source == "§11.1") & g.test.str.startswith("주변형")]
-    log("3. §11.1 은 절차 둘을 함께 싣는다 — 나누어 읽어야 한다.")
+    _mar = g[(g.source == "§11.1") & g.test.str.startswith("marginal")]
+    log("3. §11.1 carries two procedures and has to be read separately.")
     log(
-        "   주변형 %d건 중 %d건 유의 (§11 이 이미 보고한 커버리지 붕괴 자체다)."
+        "   marginal: %d of %d significant (this is the coverage collapse §11 already reported)."
         % (len(_mar), int(_mar.sig_F4.sum()))
     )
     log(
-        "   Mondrian %d건 중 %d건 유의%s"
+        "   Mondrian: %d of %d significant%s"
         % (
             len(_mon),
             int(_mon.sig_F4.sum()),
             (
                 "."
                 if int(_mon.sig_F4.sum())
-                else " — **클래스별 보장을 붙인 뒤의 미달분은 FDR 보정 후 유의하지 "
-                "않다**. 그래서 §11.1 의 근거는 효과크기(커버리지 부족분)로 쓰고 "
-                "z 는 보조로만 쓴다."
+                else " - **the shortfall left after adding a per-class guarantee is not "
+                "significant after FDR correction**. So the evidence in §11.1 is the effect "
+                "size (the coverage shortfall), with z as support only."
             ),
         )
     )
     log("")
-    # 민감도 — 주변형 행을 빼면 (가족이 작아지고 작은 p 의 도움이 사라진다)
-    _sub = [x for x in new if not (x[0] == "§11.1" and x[2].startswith("주변형"))]
+    # sensitivity - dropping the marginal rows (a smaller family, and the help of their small p disappears)
+    _sub = [x for x in new if not (x[0] == "§11.1" and x[2].startswith("marginal"))]
     _qs = bh([x[3] for x in _sub])
     _mon2 = [(x, q) for x, q in zip(_sub, _qs) if x[0] == "§11.1" and x[2].startswith("Mondrian")]
     log(
-        "   민감도 — §11.1 주변형 행(§11 이 이미 보고한 것)을 가족에서 빼면 "
-        "%d건이 되고, Mondrian 쪽 q 는 %s 다. 어느 구성에서도 %s."
+        "   sensitivity - dropping the §11.1 marginal rows (what §11 already reported) from the "
+        "family leaves %d tests and a Mondrian q of %s. Under either structure, %s."
         % (
             len(_sub),
             " / ".join("%.4f" % q for _x, q in sorted(_mon2, key=lambda t: t[1])[:4]),
-            "유의해지지 않는다" if all(q > ALPHA for _x, q in _mon2) else "일부가 유의해진다",
+            (
+                "none becomes significant"
+                if all(q > ALPHA for _x, q in _mon2)
+                else "some become significant"
+            ),
         )
     )
     log("")
     log(
-        "4. 한계 19번은 이 절로 닫힌다 — 빠져 있던 검정을 빼지 않고 넣었고, "
-        "넣었을 때 무엇이 살아남는지 적었다."
+        "4. Limitation 19 closes here - the tests that were left out were brought in "
+        "rather than dropped, and what survives is recorded."
     )
     log("")
-    log("저장: %s" % os.path.join(RES, "fdr_all_tests.csv"))
+    log("saved: %s" % os.path.join(RES, "fdr_all_tests.csv"))
     log.save(os.path.join(RES, "fdr_all_tests_summary.txt"))
 
 

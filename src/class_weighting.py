@@ -1,43 +1,48 @@
-"""학습 시 클래스 가중 — 사후에 고치는 것과 애초에 막는 것.
+"""Class weighting during training - fixing it afterwards against preventing it.
 
-왜 필요한가
-----------
-§19 는 보정오차가 학습·검증 유병률 격차의 함수 임을 보였다. 그러면
-가장 자연스러운 처방은 학습 단계에서 유효 유병률을 검증군 쪽에 맞추는
-것 이다. 지금까지 시험한 것은 둘뿐이다 —
+Why this is needed
+------------------
+§19 showed that the calibration error is a function of the gap in prevalence
+between training and held-out sets. The natural prescription is then to match
+the effective prevalence during training to the held-out side. Only two
+things have been tried so far:
 
-  §10 D  사후 사전확률 보정   : 예측을 다 내고 나서 오즈를 곱해 고친다
-  §20    최신성 가중          : 시간축 으로 가중 (실패)
+  §10 D  post-hoc prior-shift correction : multiply the odds after the
+                                           predictions are made
+  §20    recency weighting               : weighting along the time axis (it failed)
 
-빠진 세 번째가 라벨축 가중 이다. XGBoost 의 scale_pos_weight 로
-양성·음성의 유효 비율을 바꿔 학습한다. 같은 정보(검증군 유병률)를 쓰되
-사후가 아니라 사전에 적용하는 것이므로, "이미 난 손해를 되돌릴 수
-있나" 대 "애초에 안 나게 할 수 있나" 를 가른다.
+The missing third is weighting along the label axis. XGBoost's
+scale_pos_weight changes the effective ratio of positives to negatives during
+training. It uses the same information (the held-out prevalence) but applies
+it before rather than after, which separates 'can the damage be undone' from
+'can it be prevented'.
 
-설계
-----
-  W0  가중 없음 (scale_pos_weight = 1)            ← §8 설정
-  W1  검증군 유병률에 맞춤 (oracle)                ← §10 D 와 같은 정보량
-  W2~ 잘못 가정했을 때 (검증군 유병률을 ±0.1, ±0.2 로 오인)
-      — 실무에서는 유병률을 모르므로 오지정 민감도 가 본질이다
-  P   참고: §10 D 사후 사전확률 보정 (같은 oracle 정보, 사후 적용)
-
-가중 계산: 목표 유병률 pi 를 만들려면
-    scale_pos_weight = (pi / (1 − pi)) / (n_pos / n_neg)
-이면 양성의 유효 가중합 비율이 pi 가 된다.
-
-이 절의 한계를 먼저 적는다. W1 은 검증군 유병률을 안다고 가정한다.
-§10.2 는 그 값을 라벨 없이 추정하려는 시도가 실패함을 보였다. 따라서 W1 은
-배포 가능한 처방이 아니라 상한선 이다. 실제로 쓸 수 있는지는 W2~ 의
-오지정 민감도가 결정한다 — 유병률을 0.1 틀리게 잡아도 무보정보다 나으면
-쓸 만하고, 더 나빠지면 못 쓴다.
-
-사용법
+Design
 ------
+  W0  no weighting (scale_pos_weight = 1)            <- the §8 setting
+  W1  matched to the held-out prevalence (oracle)    <- the information of §10 D
+  W2+ misspecified (the held-out prevalence taken as +-0.1, +-0.2 off)
+      - in practice the prevalence is unknown, so misspecification is the
+        question that matters
+  P   for reference: the post-hoc prior-shift correction of §10 D (same
+      oracle information, applied afterwards)
+
+The weight: to reach a target prevalence pi,
+    scale_pos_weight = (pi / (1 - pi)) / (n_pos / n_neg)
+makes the effective weighted share of positives pi.
+
+The limitation comes first. W1 assumes the held-out prevalence is known, and
+§10.2 showed that estimating it without labels fails. W1 is therefore an
+upper bound, not a deployable prescription. Whether this is usable at all is
+decided by the misspecification rows: if being 0.1 out still beats no
+weighting it is worth having, and if it is worse it is not.
+
+Usage
+-----
     python src/class_weighting.py
 
-출력
-----
+Output
+------
     results/class_weighting.csv
     results/class_weighting_summary.txt
 """
@@ -62,7 +67,7 @@ RES = os.path.join(ROOT, "results")
 os.makedirs(RES, exist_ok=True)
 log = S.Log()
 
-OFFSETS = [-0.20, -0.10, 0.0, +0.10, +0.20]  # 검증군 유병률 오지정 폭
+OFFSETS = [-0.20, -0.10, 0.0, +0.10, +0.20]  # how far the held-out prevalence is misspecified
 N_BOOT = 2000
 
 
@@ -78,7 +83,7 @@ def metrics(y, p):
 
 
 def spw(y_tr, pi_target):
-    """목표 유병률 pi 를 만드는 scale_pos_weight."""
+    """The scale_pos_weight that reaches a target prevalence pi."""
     npos = int((y_tr == 1).sum())
     nneg = int((y_tr == 0).sum())
     if npos == 0 or nneg == 0 or pi_target <= 0 or pi_target >= 1:
@@ -87,7 +92,7 @@ def spw(y_tr, pi_target):
 
 
 def fit_w(X, y, tr, te, w_pos):
-    """양성에만 가중을 준다 (scale_pos_weight 와 동등)."""
+    """Weight the positives only (equivalent to scale_pos_weight)."""
     sw = np.where(y[tr] == 1, float(w_pos), 1.0)
     m = S.make_model().fit(X[tr], y[tr], sample_weight=sw)
     return m.predict_proba(X[te])[:, 1]
@@ -125,13 +130,13 @@ def run(name, fn):
 
     log("=" * 112)
     log(
-        "%s   학습 %d개(양성률 %.4f) / 검증 %d개(양성률 %.4f, 격차 %+.4f)"
+        "%s   train %d (positive rate %.4f) / held-out %d (positive rate %.4f, gap %+.4f)"
         % (name, len(tr), pi_tr, len(te), pi_te, pi_te - pi_tr)
     )
     log("=" * 112)
     log(
         "%-34s %9s %9s %8s %8s %8s %8s %-20s"
-        % ("설정", "목표유병률", "가중", "AUROC", "ECE", "기울기", "해상도", "ECE 95%CI")
+        % ("setting", "target prev.", "weight", "AUROC", "ECE", "slope", "resolution", "ECE 95%CI")
     )
     log("-" * 112)
 
@@ -171,30 +176,30 @@ def run(name, fn):
         )
         return m
 
-    # W0 — 가중 없음 (= §8)
-    base = rec("W0. 가중 없음 (= §8)", None, 1.0, fit_w(X, y, tr, te, 1.0))
+    # W0 - no weighting (= §8)
+    base = rec("W0. no weighting (= §8)", None, 1.0, fit_w(X, y, tr, te, 1.0))
 
-    # W1~ — 목표 유병률을 pi_te + offset 으로 두고 가중 학습
+    # W1+ - train weighted towards a target of pi_te + offset
     for off in OFFSETS:
         pi_t = float(np.clip(pi_te + off, 0.02, 0.98))
         w = spw(y[tr], pi_t)
         tag = (
-            "W1. 검증군 유병률 맞춤 (oracle)"
+            "W1. held-out prevalence matched (oracle)"
             if off == 0.0
-            else "W%s. 유병률 %+.2f 오지정" % ("2" if off < 0 else "3", off)
+            else "W%s. prevalence misspecified by %+.2f" % ("2" if off < 0 else "3", off)
         )
         rec(tag, pi_t, w, fit_w(X, y, tr, te, w))
 
-    # P — 사후 사전확률 보정 (같은 oracle 정보, 사후 적용)
+    # P - post-hoc prior-shift correction (same oracle information, applied afterwards)
     p0 = fit_w(X, y, tr, te, 1.0)
-    rec("P. 사후 사전확률 보정 (§10 D)", pi_te, None, prior_shift(p0, pi_tr, pi_te))
+    rec("P. post-hoc prior-shift correction (§10 D)", pi_te, None, prior_shift(p0, pi_tr, pi_te))
     log("")
     return rows, base
 
 
 def main():
-    log("학습 시 클래스 가중 — 사후 보정 대 사전 예방")
-    log("시드 %d, 부트스트랩 %d회. 적합은 설정당 1회(결정적)." % (S.SEED, N_BOOT))
+    log("Class weighting during training - correcting afterwards against preventing")
+    log("seed %d, %d bootstrap resamples. One fit per setting (deterministic)." % (S.SEED, N_BOOT))
     log("")
     rows, B = [], {}
     for name, fn in S.DATASETS:
@@ -205,19 +210,20 @@ def main():
     out.to_csv(os.path.join(RES, "class_weighting.csv"), index=False, encoding="utf-8")
 
     log("=" * 112)
-    log("판정")
+    log("verdict")
     log("=" * 112)
-    log("[읽는 법] W1 은 검증군 유병률을 그대로 목표로 둔 설정이다. **상한선이")
-    log("          아니다** — 아래 표에서 보듯 목표를 검증군 유병률보다 더 낮게")
-    log("          잡으면 더 좋아지는 경우가 있다. 즉 손상은 순수한 사전확률")
-    log("          이동이 아니며, 가중은 절편만이 아니라 적합 자체를 바꾼다.")
-    log("          실제 쓸 수 있는지는 **오지정 행(W2·W3)** 이 정한다. 어느")
-    log("          쪽으로 틀리는지가 중요하다 — 과소·과대가 대칭이 아니다.")
+    log("[how to read] W1 takes the held-out prevalence itself as the target. It is")
+    log("              **not an upper bound** - as the table shows, aiming lower than")
+    log("              the held-out prevalence can do better. The damage is therefore")
+    log("              not a pure prior shift, and weighting changes the fit itself,")
+    log("              not only the intercept. Usability is decided by the")
+    log("              **misspecification rows (W2, W3)**, and the direction of the")
+    log("              error matters: under- and over-specification are not symmetric.")
     log("")
     for d in out.dataset.unique():
         g = out[out.dataset == d].set_index("arm")
         b = B[d]
-        log("  %s   무가중 ECE %.4f / AUROC %.4f" % (d, b["ece"], b["auroc"]))
+        log("  %s   unweighted ECE %.4f / AUROC %.4f" % (d, b["ece"], b["auroc"]))
         for arm in g.index:
             if arm.startswith("W0"):
                 continue
@@ -229,50 +235,50 @@ def main():
                     arm,
                     r.ece,
                     dd,
-                    "개선" if dd < 0 else "악화",
+                    "better" if dd < 0 else "worse",
                     r.auroc,
                     float(r.auroc) - b["auroc"],
                 )
             )
-        _mis = g[g.index.str.contains("오지정")]
+        _mis = g[g.index.str.contains("misspecified")]
         _worse = int((_mis.ece > b["ece"]).sum())
         _under = _mis[_mis.index.str.contains("-0")]
         _over = _mis[_mis.index.str.contains("\\+0")]
         log(
-            "    → 오지정 %d건 중 %d건이 무가중보다 나쁘다 "
-            "(과소지정 %d건 중 %d건 / 과대지정 %d건 중 %d건)."
+            "    -> %d of %d misspecified settings are worse than no weighting "
+            "(%d of %d under-specified / %d of %d over-specified)."
             % (
-                len(_mis),
                 _worse,
-                len(_under),
+                len(_mis),
                 int((_under.ece > b["ece"]).sum()),
-                len(_over),
+                len(_under),
                 int((_over.ece > b["ece"]).sum()),
+                len(_over),
             )
         )
         _w = g[g.index.str.startswith(("W1", "W2", "W3"))]
         _best = _w.ece.idxmin()
         log(
-            "    → 가중 중 ECE 최소는 **%s** (%.4f). oracle(W1)이 최소인가: %s"
+            "    -> lowest ECE among the weighted settings: **%s** (%.4f). Is the oracle (W1) the lowest: %s"
             % (
                 _best,
                 float(_w.loc[_best].ece),
                 (
-                    "예"
+                    "yes"
                     if str(_best).startswith("W1")
-                    else "**아니오** — 목표를 검증군 유병률로 두는 것이 최적이 아니다"
+                    else "**no** - taking the held-out prevalence as the target is not optimal"
                 ),
             )
         )
-        if "P. 사후 사전확률 보정 (§10 D)" in g.index:
-            _po = float(g.loc["P. 사후 사전확률 보정 (§10 D)"].ece)
-            _w1 = float(g.loc["W1. 검증군 유병률 맞춤 (oracle)"].ece)
+        if "P. post-hoc prior-shift correction (§10 D)" in g.index:
+            _po = float(g.loc["P. post-hoc prior-shift correction (§10 D)"].ece)
+            _w1 = float(g.loc["W1. held-out prevalence matched (oracle)"].ece)
             log(
-                "    → 같은 정보로 사후(%.4f) 대 사전(%.4f): **%s** 가 낫다"
-                % (_po, _w1, "사후 보정" if _po < _w1 else "학습 시 가중")
+                "    -> same information, afterwards (%.4f) against beforehand (%.4f): **%s** wins"
+                % (_po, _w1, "post-hoc correction" if _po < _w1 else "weighting during training")
             )
         log("")
-    log("저장: %s" % os.path.join(RES, "class_weighting.csv"))
+    log("saved: %s" % os.path.join(RES, "class_weighting.csv"))
     log("      %s" % os.path.join(RES, "class_weighting_summary.txt"))
     log.save(Path(RES) / "class_weighting_summary.txt")
 

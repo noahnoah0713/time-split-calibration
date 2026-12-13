@@ -1,36 +1,35 @@
 """
-Split Conformal Prediction 커버리지 검증
+Split conformal prediction - coverage under the time split.
 
-목적:
-    Platt/Isotonic 재보정으로 확인한 "보정 붕괴"가 특정 재보정 기법에
-    국한된 현상이 아니라, 분포 가정이 없는(distribution-free) 최신
-    불확실성 정량화 프레임워크에서도 동일하게 나타나는지 확인한다.
+Purpose:
+    Check that the calibration collapse seen with Platt and isotonic
+    recalibration is not peculiar to those methods, but shows up just as
+    clearly in a modern distribution-free framework for quantifying
+    uncertainty.
 
-원리:
-    Split conformal prediction의 커버리지 보장(marginal coverage >=
-    1-alpha)은 "보정셋과 검증셋이 교환가능(exchangeable)하다"는 가정에
-    의존한다. 무작위 분할에서는 이 가정이 성립하지만, 시간분할에서는
-    검증군이 미래 시점의 약물이므로 교환가능성이 위반된다. 따라서
-    이론적으로 시간분할에서는 명목 커버리지(1-alpha)가 깨질 것으로
-    예상된다.
+Principle:
+    The coverage guarantee of split conformal prediction (marginal coverage
+    >= 1 - alpha) rests on the calibration set and the test set being
+    exchangeable. A random split satisfies that; a time split does not,
+    because the held-out compounds are from a later period. So the nominal
+    coverage is expected to break under the time split.
 
-    또한 marginal coverage(전체 커버리지)뿐 아니라 클래스별(양성/음성)
-    커버리지를 따로 보고한다. 어느 클래스에서 커버리지가 더 크게
-    무너지는지를 보면, 모델이 어느 방향으로 편향되는지(과대예측 vs
-    과소예측)가 별도의 가설검정 없이 자연스럽게 드러난다.
+    Coverage is reported per class (positive and negative) as well as
+    marginally. Seeing which class loses more coverage shows which way the
+    model is biased, over- or under-prediction, without a separate test.
 
-방법:
-    1. 시간분할: 학습군(승인연도 < CUTOFF) 중 최근 CALIB_FRAC 비율을
-       보정셋으로, 나머지를 적합셋으로 사용. 검증군(승인연도 >= CUTOFF)
-       에서 커버리지 평가.
-    2. 무작위 분할 대조군: 동일한 적합/보정/검증 크기 비율을 무작위로
-       N_REPEATS회 반복하여 평균 커버리지 산출 (교환가능성이 성립하는
-       경우의 기준선).
+Method:
+    1. Time split: inside the training set (approval year < CUTOFF) the most
+       recent CALIB_FRAC becomes the calibration set and the rest the fitting
+       set. Coverage is measured on the held-out set (year >= CUTOFF).
+    2. Random control: the same fit/calibration/test size ratios drawn at
+       random, N_REPEATS times, averaged - the baseline for the case where
+       exchangeability does hold.
 
-사용법:
+Usage:
     python src/conformal_prediction.py
 
-출력:
+Output:
     results/conformal_prediction.csv
     results/conformal_prediction_summary.txt
 """
@@ -53,8 +52,8 @@ RES = ROOT / "results"
 RES.mkdir(exist_ok=True)
 
 SEED, CUTOFF = 42, 2010
-CALIB_FRAC = 0.25  # recalibration.py와 동일한 비율 (최근 25%를 보정셋으로)
-ALPHAS = [0.10, 0.20]  # 목표 커버리지 90%, 80%
+CALIB_FRAC = 0.25  # same fraction as recalibration.py: the most recent 25% calibrates
+ALPHAS = [0.10, 0.20]  # target coverage 90% and 80%
 N_REPEATS = 20
 
 log_lines = []
@@ -111,7 +110,7 @@ def conformal_eval(p_calib, y_calib, p_test, y_test, alpha):
     q_level = min(np.ceil((n + 1) * (1 - alpha)) / n, 1.0)
     qhat = np.quantile(s_calib, q_level, method="higher")
 
-    # 예측집합: 클래스 c가 집합에 포함 <=> 1 - p_hat(c) <= qhat
+    # prediction set: class c is in the set <=> 1 - p_hat(c) <= qhat
     p1 = p_test
     p0 = 1 - p_test
     in_set_1 = (1 - p1) <= qhat
@@ -145,7 +144,7 @@ def temporal_run(df):
     train_idx = np.where(train_mask)[0]
     train_idx_sorted = train_idx[np.argsort(yr[train_idx])]
     n_calib = int(len(train_idx_sorted) * CALIB_FRAC)
-    calib_idx = train_idx_sorted[-n_calib:]  # 학습군 내 가장 최근 25%
+    calib_idx = train_idx_sorted[-n_calib:]  # the most recent 25% of the training set
     fit_idx = train_idx_sorted[:-n_calib]
 
     m = make_model().fit(X[fit_idx], y[fit_idx])
@@ -172,15 +171,17 @@ def random_run(df, n_fit, n_calib, n_test, seed):
 
 def run_dataset(name, path):
     if not path.exists():
-        log(f"  {name} 건너뜀: {path} 없음")
+        log(f"  {name} skipped: {path} missing")
         return []
 
     df = load(path)
     y_calib_t, p_calib_t, y_test_t, p_test_t = temporal_run(df)
-    n_fit = int(len(df) * (1 - CALIB_FRAC)) - len(y_test_t)  # 근사치, 아래서 실제 크기 사용
+    n_fit = int(len(df) * (1 - CALIB_FRAC)) - len(
+        y_test_t
+    )  # approximate; the real size is used below
     n_calib = len(y_calib_t)
     n_test = len(y_test_t)
-    # 실제 fit 크기: 전체 - calib - test
+    # the real fit size: all - calib - test
     n_fit = len(df) - n_calib - n_test
 
     rows = []
@@ -189,7 +190,7 @@ def run_dataset(name, path):
     for alpha in ALPHAS:
         r_t = conformal_eval(p_calib_t, y_calib_t, p_test_t, y_test_t, alpha)
 
-        # 무작위 대조군 N_REPEATS회 반복 평균
+        # the random control, averaged over N_REPEATS
         accum = []
         for i in range(N_REPEATS):
             yc, pc, yt, pt = random_run(df, n_fit, n_calib, n_test, seed=SEED + i)
@@ -197,23 +198,25 @@ def run_dataset(name, path):
         r_r = {k: np.nanmean([a[k] for a in accum]) for k in r_t}
 
         target = 1 - alpha
-        log(f"\n  목표 커버리지 {target:.0%} (alpha={alpha})")
-        log(f"    {'':22s}{'무작위(평균)':>14s}{'시간분할':>12s}")
+        log(f"\n  target coverage {target:.0%} (alpha={alpha})")
+        log(f"    {'':22s}{'random (mean)':>14s}{'time split':>12s}")
         for k, label in [
-            ("marginal_coverage", "전체 커버리지"),
-            ("coverage_positive", "양성 클래스 커버리지"),
-            ("coverage_negative", "음성 클래스 커버리지"),
-            ("mean_set_size", "평균 예측집합 크기"),
-            ("empty_set_rate", "공집합 비율"),
+            ("marginal_coverage", "marginal coverage"),
+            ("coverage_positive", "positive-class coverage"),
+            ("coverage_negative", "negative-class coverage"),
+            ("mean_set_size", "mean prediction set size"),
+            ("empty_set_rate", "share of empty sets"),
         ]:
             log(f"    {label:22s}{r_r[k]:>14.3f}{r_t[k]:>12.3f}")
 
         gap_pos = target - r_t["coverage_positive"]
         gap_neg = target - r_t["coverage_negative"]
         direction = (
-            "양성(간독성/심장독성 있음) 과소보장" if gap_pos > gap_neg else "음성(안전) 과소보장"
+            "positive (toxic) under-covered"
+            if gap_pos > gap_neg
+            else "negative (safe) under-covered"
         )
-        log(f"    -> 시간분할에서 커버리지 부족이 더 큰 쪽: {direction}")
+        log(f"    -> larger coverage shortfall under the time split: {direction}")
 
         rows.append(
             {
@@ -235,7 +238,9 @@ def run_dataset(name, path):
 
 
 def main():
-    log("Split Conformal Prediction: 시간분할에서 분포무관 커버리지 보장 붕괴 검증")
+    log(
+        "Split conformal prediction: does the distribution-free guarantee break under the time split?"
+    )
 
     all_rows = []
     all_rows += run_dataset("DILIrank", PROC / "dilirank2_with_year.csv")
@@ -244,7 +249,7 @@ def main():
     if all_rows:
         pd.DataFrame(all_rows).to_csv(RES / "conformal_prediction.csv", index=False)
     (RES / "conformal_prediction_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'conformal_prediction.csv'}")
+    log(f"\nsaved: {RES/'conformal_prediction.csv'}")
     log(f"      {RES/'conformal_prediction_summary.txt'}")
 
 

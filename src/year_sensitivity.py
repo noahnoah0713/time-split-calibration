@@ -1,50 +1,51 @@
 """
-승인연도 배정 오류에 대한 민감도 분석
+Sensitivity to errors in the assigned approval years.
 
-배경
-----
-시간분할의 절단선(2010년)은 "승인연도"에 의존한다. 승인연도는
-Drugs@FDA 의 Products/Submissions 기록에서 성분명으로 매칭해 붙였는데,
-1938년 이전부터 쓰이던 고전 약물은 FDA 신약승인 기록 자체가 없거나
-훨씬 나중의 제형 변경 승인만 남아 있다. check_years.py 가 이 문제를
-검수해 두 종류를 찾아냈다.
+Background
+----------
+The cut-off of the time split (2010) depends on the approval year, which was
+attached by matching ingredient names against the Products and Submissions
+records of Drugs@FDA. Classic drugs in use since before 1938 either have no
+FDA new-drug approval record at all or have only a much later approval of a
+reformulation. check_years.py audited this and found two kinds of problem.
 
-  (A) 더 이른 Drugs@FDA 기록이 실제로 존재하는데 늦은 연도가 붙은 것
-      -> results/year_corrections.csv 의 7건. 대체 연도가 문서로
-         확인되므로 그 값으로 바꿔 다시 돌린다.
+  (A) An earlier Drugs@FDA record does exist but a later year was attached
+      -> the 7 compounds in results/year_corrections.csv. The alternative
+         year is documented, so it is substituted and the analysis re-run.
 
-  (B) Drugs@FDA 기록상으로는 늦은 승인이 맞지만 분자 자체는 훨씬
-      오래된 것. 예: Phenobarbital sodium 은 1912년부터 임상에서
-      쓰였으나 Drugs@FDA 에 남은 최초 NDA 기록은 2022년이다.
-      근거 있는 대체 연도가 없으므로 "값을 지어내지 않고 제외"하는
-      쪽을 택한다. 제외는 보수적인 검정이다.
+  (B) The late approval is correct in Drugs@FDA but the molecule itself is
+      far older. Phenobarbital sodium, for instance, was in clinical use
+      from 1912 while its earliest NDA record in Drugs@FDA is 2022. There is
+      no documented alternative year, so rather than inventing one the
+      compound is removed. Removal is the conservative test.
 
-무엇을 확인하는가
------------------
-  세 가지 시나리오에서 시간분할을 다시 돌려, 논문의 두 핵심 수치가
-  유지되는지 본다.
-      - 시간분할 ECE 및 무작위 대비 배율
-      - Brier 분해에서 보정(reliability) 기여율
+What is checked
+---------------
+  The time split is re-run under three scenarios and the paper's two
+  headline numbers are checked:
+      - the time-split ECE and its ratio against the random baseline
+      - the calibration (reliability) share of the Brier decomposition
 
-  무작위 기준은 brier_decomposition.py 의 주 분석과 동일하게
-  "시간분할과 같은 검증군 크기의 무작위 분할 N_REPEATS 회 평균"이다.
-  연도만 바뀌는 S1 은 화합물 집합이 S0 과 같으므로 무작위 기준을
-  다시 계산하지 않고 공유한다 (같은 값이 나오는 것이 당연하고,
-  괜히 다시 돌리면 결과만 흔들린다).
+  The random baseline is the one from the main analysis in
+  brier_decomposition.py: the mean of N_REPEATS random splits at the same
+  held-out size as the time split. S1 changes only the years, so its set of
+  compounds equals S0's and the random baseline is shared rather than
+  recomputed (the same value would come out, and recomputing it would only
+  add noise).
 
-사용법
-------
+Usage
+-----
     python src/year_sensitivity.py
 
-출력
-----
+Output
+------
     results/year_sensitivity.csv
     results/year_sensitivity_summary.txt
 
-의존
-----
-    results/year_corrections.csv   (check_years.py 가 만든다)
-    src/brier_decomposition.py     (분해 함수를 그대로 가져다 쓴다)
+Depends on
+----------
+    results/year_corrections.csv   (written by check_years.py)
+    src/brier_decomposition.py     (the decomposition functions are imported)
 """
 
 import sys
@@ -62,7 +63,7 @@ RDLogger.DisableLog("rdApp.*")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# 분해 수식은 주 분석 스크립트에서 그대로 가져온다 (구현 중복 금지)
+# the decomposition is imported from the main analysis script, not reimplemented
 from brier_decomposition import (  # noqa: E402
     CUTOFF,
     N_REPEATS,
@@ -85,10 +86,13 @@ DATASETS = [
     ("DICTrank", PROC / "dictrank_processed.csv"),
 ]
 
-# (B) 유형: 근거 있는 대체 연도가 없어 제외하는 화합물
+# type (B): compounds removed because no documented alternative year exists
 DROP_UNCERTAIN = {
     "DILIrank": [
-        ("Phenobarbital sodium", "1912년부터 임상 사용, Drugs@FDA 최초 NDA 기록은 2022년"),
+        (
+            "Phenobarbital sodium",
+            "in clinical use from 1912; the earliest NDA record in Drugs@FDA is 2022",
+        ),
     ],
     "DICTrank": [],
 }
@@ -102,7 +106,7 @@ def log(m=""):
 
 
 def ece(y, p, n_bins=N_BINS):
-    """Expected calibration error (동일 폭 10구간). prevalence_control.py 와 동일."""
+    """Expected calibration error (10 equal-width bins). As in prevalence_control.py."""
     edges = np.linspace(0, 1, n_bins + 1)
     e, n = 0.0, len(y)
     for i in range(n_bins):
@@ -121,7 +125,7 @@ def load(path):
 
 
 def temporal_fit(df):
-    """시간분할 학습 후 검증군의 (y, p) 반환."""
+    """Fit on the time split and return (y, p) for the held-out set."""
     X = featurize(df["smiles"].tolist())
     y = df["y"].values
     tr = df["approval_year"].values < CUTOFF
@@ -130,7 +134,7 @@ def temporal_fit(df):
 
 
 def random_baseline(df, n_test):
-    """무작위 분할 N_REPEATS 회의 reliability/resolution/ECE 평균."""
+    """Mean reliability, resolution and ECE over N_REPEATS random splits."""
     X = featurize(df["smiles"].tolist())
     y = df["y"].values
     rng = np.random.default_rng(SEED)
@@ -148,7 +152,7 @@ def random_baseline(df, n_test):
 
 
 def apply_corrections(df, corr, name):
-    """year_corrections.csv 의 suggested_year 를 적용. 못 찾으면 멈춘다."""
+    """Apply the suggested_year of year_corrections.csv. Stop if a compound is not found."""
     sub = corr[corr.dataset == name]
     df = df.copy()
     applied = []
@@ -156,9 +160,9 @@ def apply_corrections(df, corr, name):
         m = df["CompoundName"].astype(str) == str(r.compound)
         if not m.any():
             raise SystemExit(
-                f"[중단] {name}: '{r.compound}' 를 CompoundName 에서 찾지 못했습니다.\n"
-                f"        year_corrections.csv 와 처리된 CSV 가 어긋났습니다. "
-                f"check_years.py 를 다시 돌리세요."
+                f"[stop] {name}: '{r.compound}' was not found in CompoundName.\n"
+                f"        year_corrections.csv and the processed CSV have drifted apart. "
+                f"Run check_years.py again."
             )
         old = int(df.loc[m, "approval_year"].iloc[0])
         df.loc[m, "approval_year"] = int(r.suggested_year)
@@ -194,22 +198,20 @@ def evaluate(df, base_rel, base_res, base_ece):
 def main():
     cpath = RES / "year_corrections.csv"
     if not cpath.exists():
-        raise SystemExit(
-            f"[중단] {cpath} 가 없습니다. 먼저 " f"python src/check_years.py 를 실행하세요."
-        )
+        raise SystemExit(f"[stop] {cpath} does not exist. Run " f"python src/check_years.py first.")
     corr = pd.read_csv(cpath)
 
     log("=" * 74)
-    log("승인연도 배정 민감도 분석")
+    log("Sensitivity to the assigned approval years")
     log("=" * 74)
-    log(f"절단 {CUTOFF}년 | 무작위 기준 {N_REPEATS}회 평균 | seed {SEED}")
-    log(f"수정 후보 {len(corr)}건 (results/year_corrections.csv)")
+    log(f"cut-off {CUTOFF} | random baseline averaged over {N_REPEATS} | seed {SEED}")
+    log(f"{len(corr)} correction candidates (results/year_corrections.csv)")
     log()
 
     rows = []
     for name, path in DATASETS:
         if not path.exists():
-            log(f"[건너뜀] {name}: {path} 없음")
+            log(f"[skipped] {name}: {path} missing")
             continue
 
         df0 = load(path)
@@ -217,39 +219,39 @@ def main():
         log(f"{name}  n={len(df0)}")
         log("-" * 74)
 
-        # --- S1: 연도 수정 (화합물 집합은 그대로)
+        # --- S1: years corrected (the set of compounds is unchanged)
         df1, applied = apply_corrections(df0, corr, name)
         if applied:
-            log("  적용한 연도 수정:")
+            log("  corrections applied:")
             for cmp_, old, new, k in applied:
-                moved = "검증군 -> 학습군" if old >= CUTOFF > new else "분할 변화 없음"
+                moved = "held-out -> train" if old >= CUTOFF > new else "split unchanged"
                 log(f"    {cmp_:32s} {old} -> {new}   ({moved})")
         else:
-            log("  이 데이터셋에 적용할 연도 수정 없음")
+            log("  no correction applies to this dataset")
 
-        # --- S2: S1 + 근거 없는 항목 제외
+        # --- S2: S1 plus the removal of the undocumented entries
         drops = DROP_UNCERTAIN.get(name, [])
         df2 = df1.copy()
         for cmp_, why in drops:
             m = df2["CompoundName"].astype(str) == cmp_
             if not m.any():
-                log(f"    [주의] 제외 대상 '{cmp_}' 가 데이터에 없습니다 (무시)")
+                log(f"    [note] '{cmp_}' is marked for removal but is not in the data (ignored)")
                 continue
-            log(f"    제외: {cmp_}  ({why})")
+            log(f"    removed: {cmp_}  ({why})")
             df2 = df2[~m].reset_index(drop=True)
 
-        # --- 무작위 기준: 화합물 집합이 같으면 재사용
+        # --- the random baseline is reused where the set of compounds is unchanged
         n_test0 = int((df0["approval_year"].values >= CUTOFF).sum())
-        log(f"  무작위 기준 계산 중 ({N_REPEATS}회, 검증군 크기 {n_test0}) ...")
+        log(f"  computing the random baseline ({N_REPEATS} draws, held-out size {n_test0}) ...")
         base_full = random_baseline(df0, n_test0)
 
-        scenarios = [("S0 기준", df0, base_full), ("S1 연도수정", df1, base_full)]
+        scenarios = [("S0 reference", df0, base_full), ("S1 years corrected", df1, base_full)]
         if len(df2) != len(df0):
             n_test2 = int((df2["approval_year"].values >= CUTOFF).sum())
-            log(f"  무작위 기준 재계산 (집합 {len(df2)}개, 검증군 {n_test2}) ...")
-            scenarios.append(("S2 연도수정+제외", df2, random_baseline(df2, n_test2)))
+            log(f"  recomputing the random baseline (set of {len(df2)}, held-out {n_test2}) ...")
+            scenarios.append(("S2 years corrected and removed", df2, random_baseline(df2, n_test2)))
         else:
-            scenarios.append(("S2 연도수정+제외", df2, base_full))
+            scenarios.append(("S2 years corrected and removed", df2, base_full))
 
         log()
         for label, d, base in scenarios:
@@ -257,22 +259,22 @@ def main():
             r.update(dataset=name, scenario=label)
             rows.append(r)
             log(
-                f"  {label:16s} n={r['n']:4d} 검증군 {r['n_test']:3d} "
-                f"양성 {r['pos_rate_test']:.1%}"
+                f"  {label:16s} n={r['n']:4d} held-out {r['n_test']:3d} "
+                f"positive {r['pos_rate_test']:.1%}"
             )
             log(
                 f"  {'':16s} AUROC {r['AUROC']:.4f} | "
-                f"ECE {r['ECE']:.4f} (무작위 {r['ECE_random_mean']:.4f}, "
-                f"배율 {r['ece_ratio']:.2f})"
+                f"ECE {r['ECE']:.4f} (random {r['ECE_random_mean']:.4f}, "
+                f"ratio {r['ece_ratio']:.2f})"
             )
             log(
-                f"  {'':16s} 보정 기여율 {r['pct_from_reliability']:.1f}% "
-                f"(판별력 {r['pct_from_resolution']:.1f}%)"
+                f"  {'':16s} calibration share {r['pct_from_reliability']:.1f}% "
+                f"(discrimination {r['pct_from_resolution']:.1f}%)"
             )
             log()
 
     if not rows:
-        raise SystemExit("[중단] 평가된 시나리오가 없습니다.")
+        raise SystemExit("[stop] no scenario was evaluated.")
 
     out = pd.DataFrame(rows)[
         [
@@ -299,35 +301,38 @@ def main():
     out.to_csv(RES / "year_sensitivity.csv", index=False)
 
     log("=" * 74)
-    log("판정")
+    log("verdict")
     log("=" * 74)
     for name in out.dataset.unique():
         g = out[out.dataset == name].set_index("scenario")
-        b = g.loc["S0 기준"]
+        b = g.loc["S0 reference"]
         log(f"\n  {name}")
         for sc in g.index:
             r = g.loc[sc]
             log(
-                f"    {sc:16s} ECE 배율 {r['ece_ratio']:5.2f} "
-                f"(기준 대비 {r['ece_ratio']-b['ece_ratio']:+.2f})   "
-                f"보정 기여율 {r['pct_from_reliability']:5.1f}% "
-                f"(기준 대비 {r['pct_from_reliability']-b['pct_from_reliability']:+.1f}pp)"
+                f"    {sc:16s} ECE ratio {r['ece_ratio']:5.2f} "
+                f"({r['ece_ratio']-b['ece_ratio']:+.2f} against the reference)   "
+                f"calibration share {r['pct_from_reliability']:5.1f}% "
+                f"({r['pct_from_reliability']-b['pct_from_reliability']:+.1f} pp against the reference)"
             )
         worst_e = (g["ece_ratio"] - b["ece_ratio"]).abs().max()
         worst_s = (g["pct_from_reliability"] - b["pct_from_reliability"]).abs().max()
-        log(f"    -> 최대 변동: ECE 배율 {worst_e:.2f}, " f"보정 기여율 {worst_s:.1f}pp")
+        log(
+            f"    -> largest movement: ECE ratio {worst_e:.2f}, "
+            f"calibration share {worst_s:.1f} pp"
+        )
         if g["ece_ratio"].min() > 1.0 and g["pct_from_reliability"].min() > 50:
-            log("    -> 세 시나리오 모두에서 (ECE 배율 > 1, 보정 기여율 > 50%) 유지")
+            log("    -> all three scenarios keep (ECE ratio > 1, calibration share > 50%)")
         else:
-            log("    -> 일부 시나리오에서 결론이 유지되지 않음. 본문에 명시할 것.")
+            log("    -> the conclusion does not hold in some scenario. State this in the text.")
 
     log()
-    log("주의: 이 표는 연도 배정 오류에 대한 민감도만 본다. 논문 본문 수치는")
-    log("      S0(기준) 시나리오의 값이며, S1/S2 는 그 값이 연도 오류에")
-    log("      좌우되지 않음을 보이는 용도다.")
+    log("Note: this table covers sensitivity to the assigned years only. The figures in")
+    log("      the paper are those of the S0 (reference) scenario; S1 and S2 exist to")
+    log("      show that they do not hinge on year errors.")
 
     (RES / "year_sensitivity_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'year_sensitivity.csv'}")
+    log(f"\nsaved: {RES/'year_sensitivity.csv'}")
     log(f"      {RES/'year_sensitivity_summary.txt'}")
 
 

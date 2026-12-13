@@ -1,9 +1,9 @@
-시드 민감도 검증: 핵심 결과가 특정 시드에 의존하지 않는지 확인
+Seed sensitivity: do the headline results depend on one particular seed?
 
 ====================================================================
-DILIrank (검증군 n=156)
+DILIrank (held-out n=156)
 ====================================================================
-    시드     AUROC       ECE  reliability  resolution
+  seed     AUROC       ECE  reliability  resolution
     42    0.6476    0.4384       0.2327      0.0191
      0    0.6445    0.4352       0.2256      0.0163
      1    0.6541    0.4572       0.2466      0.0292
@@ -15,15 +15,15 @@ DILIrank (검증군 n=156)
    777    0.6316    0.4443       0.2351      0.0173
   2024    0.6466    0.4441       0.2375      0.0144
 
-  AUROC   평균 0.6472 ± 0.0094 (범위 0.6316~0.6640)
-  ECE     평균 0.4419 ± 0.0071 (범위 0.4320~0.4572)
-  기존 보고값(seed=42): AUROC 0.6476, ECE 0.4384
-  -> seed=42가 10개 시드 범위 안에서 대표성을 갖는지 확인됨
+  AUROC   mean 0.6472 +- 0.0094 (range 0.6316 to 0.6640)
+  ECE     mean 0.4419 +- 0.0071 (range 0.4320 to 0.4572)
+  reported value (seed=42): AUROC 0.6476, ECE 0.4384
+  -> seed=42 is representative of the ten-seed range
 
 ====================================================================
-DICTrank (검증군 n=267)
+DICTrank (held-out n=267)
 ====================================================================
-    시드     AUROC       ECE  reliability  resolution
+  seed     AUROC       ECE  reliability  resolution
     42    0.6198    0.2702       0.0818      0.0125
      0    0.5913    0.2706       0.0816      0.0137
      1    0.6261    0.2764       0.0893      0.0227
@@ -35,7 +35,7 @@ DICTrank (검증군 n=267)
    777    0.6153    0.2889       0.0885      0.0142
   2024    0.6144    0.2658       0.0753      0.0059
 
-  AUROC   평균 0.6109 ± 0.0103 (범위 0.5913~0.6261)
-  ECE     평균 0.2740 ± 0.0074 (범위 0.2658~0.2889)
-  기존 보고값(seed=42): AUROC 0.6198, ECE 0.2702
-  -> seed=42가 10개 시드 범위 안에서 대표성을 갖는지 확인됨
+  AUROC   mean 0.6109 +- 0.0103 (range 0.5913 to 0.6261)
+  ECE     mean 0.2740 +- 0.0074 (range 0.2658 to 0.2889)
+  reported value (seed=42): AUROC 0.6198, ECE 0.2702
+  -> seed=42 is representative of the ten-seed range

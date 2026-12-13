@@ -1,9 +1,9 @@
 ==========================================================================
-DILIrank - 모델x표현 조합별 검증 (절단 2010)
+DILIrank - by model x representation (cut-off 2010)
 ==========================================================================
-학습 640 / 검증 156
+train 640 / held-out 156
 
-표현            모델                 무작위     시간분할   ΔAUROC    ECE무작위    ECE시간   ECE배율
+representation model           random time split   dAUROC ECE random ECE time ECE ratio
 ----------------------------------------------------------------------------------
 ECFP4+desc    XGBoost         0.7449   0.6476  +0.0973    0.1196   0.4384    3.67
 ECFP4+desc    RandomForest    0.7600   0.6427  +0.1172    0.0889   0.3584    4.03
@@ -23,20 +23,20 @@ RDKit desc    LogisticReg     0.6472   0.6526  -0.0054    0.0791   0.3907    4.9
 RDKit desc    LightGBM        0.6360   0.5802  +0.0557    0.2308   0.4644    2.01
 
 ==========================================================================
-DILIrank - 절단연도 민감도 (ECFP4+desc, XGBoost)
+DILIrank - cut-off year sensitivity (ECFP4+desc, XGBoost)
 ==========================================================================
-    절단     학습n     검증n     검증양성      무작위     시간분할   ΔAUROC   ECE배율
+cut-off train n  held n held pos   random time split   dAUROC ECE ratio
 ----------------------------------------------------------------------
   2005     581     215   39.5%   0.7358   0.6945  +0.0413    2.71
   2010     640     156   30.8%   0.7449   0.6476  +0.0973    3.67
   2015     704      92   18.5%   0.7508   0.6925  +0.0583    3.59
 
 ==========================================================================
-DICTrank - 모델x표현 조합별 검증 (절단 2010)
+DICTrank - by model x representation (cut-off 2010)
 ==========================================================================
-학습 652 / 검증 267
+train 652 / held-out 267
 
-표현            모델                 무작위     시간분할   ΔAUROC    ECE무작위    ECE시간   ECE배율
+representation model           random time split   dAUROC ECE random ECE time ECE ratio
 ----------------------------------------------------------------------------------
 ECFP4+desc    XGBoost         0.7021   0.6198  +0.0822    0.1300   0.2702    2.08
 ECFP4+desc    RandomForest    0.7347   0.6280  +0.1066    0.0645   0.1884    2.92
@@ -56,30 +56,30 @@ RDKit desc    LogisticReg     0.6147   0.5604  +0.0543    0.0577   0.2103    3.6
 RDKit desc    LightGBM        0.6192   0.5173  +0.1019    0.1977   0.3105    1.57
 
 ==========================================================================
-DICTrank - 절단연도 민감도 (ECFP4+desc, XGBoost)
+DICTrank - cut-off year sensitivity (ECFP4+desc, XGBoost)
 ==========================================================================
-    절단     학습n     검증n     검증양성      무작위     시간분할   ΔAUROC   ECE배율
+cut-off train n  held n held pos   random time split   dAUROC ECE ratio
 ----------------------------------------------------------------------
   2005     582     337   65.0%   0.6846   0.6061  +0.0785    1.64
   2010     652     267   61.4%   0.7021   0.6198  +0.0822    2.08
   2015     739     180   59.4%   0.7051   0.6555  +0.0496    2.19
 
 ==========================================================================
-일관성 판정
+consistency
 ==========================================================================
 
-DILIrank  (조합 16개)
-  ΔAUROC > 0 인 조합: 15/16 (중앙값 +0.0953, 범위 -0.0054~+0.1589)
-  ECE 악화 조합:      16/16 (중앙값 2.64배, 범위 1.64~5.28배)
-  보정기울기 중앙값:  0.184 (1이 이상적)
-  => 모델·표현에 무관하게 일관된 패턴
+DILIrank  (16 combinations)
+  combinations with dAUROC > 0: 15/16 (median +0.0953, range -0.0054 to +0.1589)
+  combinations with worse ECE: 16/16 (median 2.64x, range 1.64 to 5.28)
+  median calibration slope: 0.184 (1 is ideal)
+  => consistent regardless of model or representation
 
-DICTrank  (조합 16개)
-  ΔAUROC > 0 인 조합: 16/16 (중앙값 +0.0871, 범위 +0.0445~+0.1219)
-  ECE 악화 조합:      16/16 (중앙값 1.91배, 범위 1.43~3.65배)
-  보정기울기 중앙값:  0.172 (1이 이상적)
-  => 모델·표현에 무관하게 일관된 패턴
+DICTrank  (16 combinations)
+  combinations with dAUROC > 0: 16/16 (median +0.0871, range +0.0445 to +0.1219)
+  combinations with worse ECE: 16/16 (median 1.91x, range 1.43 to 3.65)
+  median calibration slope: 0.172 (1 is ideal)
+  => consistent regardless of model or representation
 
-절단연도 민감도
-  DILIrank: ΔAUROC 2005년 +0.041, 2010년 +0.097, 2015년 +0.058
-  DICTrank: ΔAUROC 2005년 +0.079, 2010년 +0.082, 2015년 +0.050
+cut-off year sensitivity
+  DILIrank: ΔAUROC 2005 +0.041, 2010 +0.097, 2015 +0.058
+  DICTrank: ΔAUROC 2005 +0.079, 2010 +0.082, 2015 +0.050

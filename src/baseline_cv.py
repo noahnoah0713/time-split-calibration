@@ -1,21 +1,24 @@
 """
-분할 전략 비교 (Fig 1a 전용): 무작위 5-fold CV / 스캐폴드 5-fold CV / 시간분할
+Split strategies side by side (for Fig 1a): random 5-fold CV, scaffold 5-fold
+CV and the time split.
 
-기존 baseline.py와의 차이 — 왜 별도 스크립트가 필요한가:
-  baseline.py는 승인연도 매칭 '이전'의 DILIrank 870개로 CV를 돌렸고 DICTrank는
-  아예 다루지 않는다. 그 결과 Fig 1a의 '무작위' 막대(870개 CV)와 '시간분할'
-  막대(806개)가 서로 다른 데이터에서 나온 값이었고, DICTrank의 무작위 막대는
-  또 다른 출처(순열검정 귀무평균)에서 왔다.
+Why this is separate from baseline.py:
+  baseline.py cross-validates the 870 DILIrank compounds from before approval
+  years were matched, and does not touch DICTrank at all. So the 'random' bar
+  of Fig 1a (CV on 870) and the 'time split' bar (806) came from different
+  data, and the DICTrank random bar came from somewhere else again (the null
+  mean of the permutation test).
 
-  이 스크립트는 두 데이터셋 모두 '시간분할에 실제로 쓰인 분석 대상'
-  (DILIrank 806, DICTrank 953) 위에서 세 가지 분할을 동일한 절차로 평가한다.
-  따라서 Fig 1a의 세 막대는 같은 화합물 집합, 같은 모델, 같은 특징에서 나온다.
+  This script evaluates all three splits with one procedure, on the set that
+  the time split actually used for both datasets (DILIrank 806, DICTrank 953).
+  The three bars of Fig 1a therefore come from the same compounds, the same
+  model and the same features.
 
-사용법:
+Usage:
     python src/baseline_cv.py
 
-출력:
-    results/baseline_cv_per_fold.csv   fold별 상세 + 시간분할 행
+Output:
+    results/baseline_cv_per_fold.csv   per fold, plus the time-split rows
     results/baseline_cv_summary.txt
 """
 
@@ -54,7 +57,7 @@ def log(m=""):
     log_lines.append(str(m))
 
 
-# --------------------------------------------------- 특징 (주 분석과 동일)
+# --------------------------------------------- features (as in the main analysis)
 def featurize(smiles):
     fps, desc = [], []
     for s in smiles:
@@ -108,7 +111,7 @@ def boot_ci_auc(y, p, n=N_BOOT):
     return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
 
 
-# --------------------------------------------------- 스캐폴드 (baseline.py와 동일)
+# --------------------------------------------- scaffolds (as in baseline.py)
 def scaffold_of(smi):
     try:
         return MurckoScaffold.MurckoScaffoldSmiles(smiles=smi, includeChirality=False)
@@ -142,7 +145,7 @@ def run_cv(X, y, folds, dataset, split):
         test_idx = np.array(test_idx)
         train_idx = np.setdiff1d(np.arange(len(y)), test_idx)
         if len(np.unique(y[test_idx])) < 2:
-            log(f"    [{split}] fold {k}: 한 클래스만 존재 - 건너뜀")
+            log(f"    [{split}] fold {k}: one class only - skipped")
             continue
         m = make_model().fit(X[train_idx], y[train_idx])
         p = m.predict_proba(X[test_idx])[:, 1]
@@ -165,7 +168,7 @@ def run_cv(X, y, folds, dataset, split):
 
 def run_dataset(name, path):
     if not path.exists():
-        log(f"  {name} 건너뜀: {path.name} 없음")
+        log(f"  {name} skipped: {path.name} missing")
         return []
     df = load(path)
     X = featurize(df["smiles"].tolist())
@@ -173,22 +176,22 @@ def run_dataset(name, path):
     yr = df["approval_year"].values
 
     log("=" * 68)
-    log(f"{name}   (분석 대상 {len(df)}개 — 시간분할에 쓰인 집합과 동일)")
+    log(f"{name}   ({len(df)} compounds - the set the time split used)")
     log("=" * 68)
 
     scafs = pd.Series([scaffold_of(s) for s in df["smiles"]])
-    log(f"  고유 스캐폴드 {scafs.nunique()}개 (단독 출현 {(scafs.value_counts()==1).sum()}개)")
+    log(f"  {scafs.nunique()} distinct scaffolds ({(scafs.value_counts()==1).sum()} seen once)")
 
     rows = []
 
-    # 1) 무작위 5-fold
+    # 1) random 5-fold
     skf = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=SEED)
     rows += run_cv(X, y, [te for _, te in skf.split(X, y)], name, "random_cv")
 
-    # 2) 스캐폴드 5-fold
+    # 2) scaffold 5-fold
     rows += run_cv(X, y, scaffold_folds(df["smiles"].tolist()), name, "scaffold_cv")
 
-    # 3) 시간분할 (단일 분할 + 부트스트랩 CI)
+    # 3) time split (one split, bootstrap CI)
     tr, te = yr < CUTOFF, yr >= CUTOFF
     m = make_model().fit(X[tr], y[tr])
     p = m.predict_proba(X[te])[:, 1]
@@ -209,7 +212,7 @@ def run_dataset(name, path):
     )
 
     d = pd.DataFrame(rows)
-    log(f"\n  {'분할':14s} {'AUROC':>16s} {'ECE':>16s}")
+    log(f"\n  {'split':14s} {'AUROC':>16s} {'ECE':>16s}")
     log("  " + "-" * 48)
     for sp in ["random_cv", "scaffold_cv", "temporal"]:
         s = d[d.split == sp]
@@ -228,24 +231,24 @@ def run_dataset(name, path):
 
 
 def main():
-    log("분할 전략 비교 — 두 데이터셋을 동일한 절차로 평가")
-    log("(무작위 5-fold CV / Bemis-Murcko 스캐폴드 5-fold CV / 시간분할)\n")
+    log("Split strategies, both datasets under one procedure")
+    log("(random 5-fold CV / Bemis-Murcko scaffold 5-fold CV / time split)\n")
 
     rows = []
     rows += run_dataset("DILIrank", PROC / "dilirank2_with_year.csv")
     rows += run_dataset("DICTrank", PROC / "dictrank_processed.csv")
 
     if not rows:
-        log("데이터 파일 없음")
+        log("data file missing")
         return
 
     out = pd.DataFrame(rows)
     out.to_csv(RES / "baseline_cv_per_fold.csv", index=False)
 
     log("=" * 68)
-    log("요약 (Fig 1a에 들어갈 값)")
+    log("summary (the values that go into Fig 1a)")
     log("=" * 68)
-    log(f"{'데이터셋':12s} {'분할':14s} {'AUROC':>10s} {'±SD/CI':>18s}")
+    log(f"{'dataset':12s} {'split':14s} {'AUROC':>10s} {'+-SD/CI':>18s}")
     for ds in out.dataset.unique():
         for sp in ["random_cv", "scaffold_cv", "temporal"]:
             s = out[(out.dataset == ds) & (out.split == sp)]
@@ -264,7 +267,7 @@ def main():
                 )
 
     (RES / "baseline_cv_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'baseline_cv_per_fold.csv'}")
+    log(f"\nsaved: {RES/'baseline_cv_per_fold.csv'}")
     log(f"      {RES/'baseline_cv_summary.txt'}")
 
 

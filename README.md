@@ -290,8 +290,8 @@ reading a finished run back.
 | `fetch_smiles.py`, `fetch_smiles_fix.py` | need the PubChem API |
 | `map_approval_year.py`, `dictrank_pipeline.py` | need `data/raw/` |
 | `record_env.py` | re-running it would overwrite the recorded environment |
-| `diagnose.py`, `diagnose_atc.py` | API diagnostics; they write no results |
-| `atc_analysis.py`, `baseline.py` | superseded by `atc_kegg.py` and `temporal_split.py` + `baseline_cv.py` |
+| `ev_years.py` | needs `data/raw/drugsfda/`; builds the evidence table behind the seven approval-year candidates |
+| `atc_analysis.py`, `baseline.py` | superseded by `atc_kegg.py` and `temporal_split.py` + `baseline_cv.py`, and kept because several scripts document their behaviour against them and they produced files under `data/processed/` |
 | `diff_ladder.py`, `diff_results.py` | diagnostics used while tracking down the defects above |
 
 Everything the report depends on is inside `rerun_all.sh`.
@@ -311,8 +311,8 @@ versions — see the determinism note above.
 This repository is archived on Zenodo. To cite the exact version an
 analysis was run with:
 
-> Lee, N. (2026). *Beyond AUROC: Quantifying Calibration Collapse in
-> Time-Split Validation of Hepatotoxicity and Cardiotoxicity Models*
+> Lee, N. (2026). *AUROC survives, calibration fails: time-split validation
+> of models for drug-induced liver injury and cardiotoxicity*
 > (v1.0) [Software]. Zenodo. https://doi.org/10.5281/zenodo.23679813
 
 Zenodo mints two DOIs. The one above belongs to v1.0 and never moves, which

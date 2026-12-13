@@ -1,51 +1,56 @@
-"""§10·§11 의 점추정값에서 임의성을 없앤다 — 한계 12번.
+"""Remove the arbitrariness from the point estimates of §10 and §11 - limitation 12.
 
-왜 필요한가
-----------
-한계 12번은 이렇게 적혀 있다.
+Why this is needed
+------------------
+Limitation 12 reads:
 
-    "§10·§11 의 점추정값은 재현 가능하지만 임의적이다(§9.6). 내부
-     보정셋 경계의 동점 배정과 적합셋 행 순서가 값을 흔든다. 결론은 모든
-     변형에서 유지되지만 수치는 범위로 써야 한다."
+    "The point estimates of §10 and §11 are reproducible but arbitrary
+     (§9.6). The tie assignment at the boundary of the internal calibration
+     set and the row order of the fitting set move them. The conclusions
+     hold under every variant, but the numbers have to be written as ranges."
 
-§9.6 은 그 흔들림의 폭을 이미 보여 준다(E1 경계 동점 20회, E2 행 순서
-20회). 그런데 본문 §10·§11 의 표에 실린 숫자는 여전히 임의 선택 하나의
-결과다 — 어떤 정렬 함수를 쓰느냐로 정해진 한 번의 실현값이다. 폭을 적어
-두는 것과, 점추정값 자체를 임의성에서 떼어내는 것은 다른 일이다.
+§9.6 already shows how far they move (E1, 20 draws on boundary ties; E2, 20
+on row order). But the numbers in the §10 and §11 tables are still the
+result of one arbitrary choice - one realisation fixed by which sort
+function was used. Recording the spread and removing the arbitrariness from
+the point estimate itself are different things.
 
-이 스크립트가 하는 것
---------------------
-두 임의성을 같이 무작위화해 R회 반복하고(E4), 그 평균을 새 점추정값
-으로 쓴다. 평균은 임의 선택에 의존하지 않는다 — 그것이 표준적인 해법이다.
+What this script does
+---------------------
+It randomises both sources together over R repeats (E4) and uses the mean as
+the new point estimate. A mean does not depend on the arbitrary choice,
+which is the standard remedy.
 
-  E1(§9.6)  경계 동점 배정만 무작위
-  E2(§9.6)  적합셋 행 순서만 무작위
-  E4(여기)  둘을 동시에 무작위 + 전체학습 모델의 행 순서도 무작위
+  E1 (§9.6)  boundary tie assignment randomised
+  E2 (§9.6)  fitting-set row order randomised
+  E4 (here)  both at once, plus the row order of the whole-training model
 
-전체학습 모델(§10 의 A 행)도 행 순서에 흔들리므로 그것까지 넣는다. 그러면
-§10 의 회복률 분모(A − E)도 반복마다 달라지고, 회복률이 두 끝 모두
-임의성을 반영한다.
+The whole-training model (row A of §10) also moves with the row order, so it
+is included. The denominator of the recovery in §10 (A - E) then varies per
+repeat too, and the recovery carries the arbitrariness at both ends.
 
-그리고 결론이 모든 반복에서 유지되는지를 센다. 폭만 보고하는 것으로는
-"결론은 유지된다" 를 확인할 수 없다 — 반복마다 부등호를 직접 확인해야 한다.
-  C1  conformal 90%% 커버리지가 명목값 미달인가
-  C2  학습군 내부 재보정(B)의 회복률이 100%% 미만인가
-  C3  두 데이터셋에서 가장 잘 듣는 방법이 서로 다른가 (§10 의 결론)
+The script also counts whether the conclusions hold in every repeat.
+Reporting the spread alone cannot confirm 'the conclusions hold' - the
+inequality has to be checked repeat by repeat.
+  C1  is the conformal 90% coverage below nominal?
+  C2  is the recovery of recalibration inside the training set (B) under 100%?
+  C3  do the two datasets have different best methods (the conclusion of §10)?
 
-C3 이 특히 중요하다 — §10 은 "DILIrank 는 사전확률 보정, DICTrank 는 Platt"
-이라고 적었는데, 그것이 한 번의 실현값에서 나온 순서라면 결론이 아니다.
+C3 matters most - §10 says the prior-shift correction wins on DILIrank and
+Platt on DICTrank, and if that order comes from one realisation it is not a
+conclusion.
 
-사용법
-------
-    python src/tiebreak_averaged.py              # 50회
+Usage
+-----
+    python src/tiebreak_averaged.py              # 50 repeats
     python src/tiebreak_averaged.py --reps 100
     python src/tiebreak_averaged.py --fresh
 
-반복 하나가 끝날 때마다 즉시 저장하므로 중단되어도 이어서 돈다.
+Each repeat is saved as it finishes, so an interrupted run continues.
 
-출력
-----
-    results/tiebreak_averaged.csv          반복별 원자료
+Output
+------
+    results/tiebreak_averaged.csv          per repeat
     results/tiebreak_averaged_summary.txt
     results/tiebreak_averaged_progress.txt
 """
@@ -128,7 +133,7 @@ def prior_shift(p, src, tgt):
 
 
 def conformal_eval(p_cal, y_cal, p_te, y_te, alpha):
-    """conformal_prediction.py 와 동일한 구현."""
+    """The implementation of conformal_prediction.py."""
     s_cal = 1 - np.where(np.asarray(y_cal) == 1, p_cal, 1 - p_cal)
     n = len(s_cal)
     q_level = min(np.ceil((n + 1) * (1 - alpha)) / n, 1.0)
@@ -147,13 +152,13 @@ def conformal_eval(p_cal, y_cal, p_te, y_te, alpha):
 
 
 def canonical(yr, idx):
-    """연도 → 원본 index 로 완전히 결정되는 순서."""
+    """An order fully determined by year then original index."""
     idx = np.asarray(idx)
     return idx[np.lexsort((idx, yr[idx]))]
 
 
 def joint_split(yr, tr_idx, n_cal, rng):
-    """E4 — 경계 동점 배정과 적합셋 행 순서를 동시에 무작위화한다."""
+    """E4 - randomise the boundary tie assignment and the fitting-set row order together."""
     srt = canonical(yr, tr_idx)
     boundary = yr[srt[-n_cal]]
     above = srt[yr[srt] > boundary]
@@ -162,7 +167,7 @@ def joint_split(yr, tr_idx, n_cal, rng):
     pick = rng.choice(tie, size=k, replace=False) if k > 0 else np.array([], dtype=int)
     cal = np.concatenate([np.sort(pick), above])
     fit = np.setdiff1d(tr_idx, cal, assume_unique=False).copy()
-    rng.shuffle(fit)  # 행 순서도 무작위
+    rng.shuffle(fit)  # the row order is randomised too
     return fit, cal
 
 
@@ -182,26 +187,28 @@ def run(name, fn, reps, done):
 
     log("=" * 124)
     log(
-        "%s   학습 %d / 검증 %d   보정셋 %d   경계연도 %d (그 해 학습군 %d개)"
+        "%s   train %d / held out %d   calibration set %d   boundary year %d (%d training compounds that year)"
         % (name, len(tr_idx), len(te), n_cal, boundary, n_tie)
     )
-    log("  E4: 경계 동점 배정 + 적합셋 행 순서 + 전체학습 행 순서를 동시에 무작위화")
+    log(
+        "  E4: boundary ties, fitting-set row order and whole-training row order randomised together"
+    )
     log("=" * 124)
 
     for r_i in range(reps):
         if (name, r_i) in done:
             continue
         rng = np.random.default_rng(S.SEED + 7000 + r_i)
-        # A 행 — 전체 학습, 행 순서만 무작위
+        # row A - the whole training set, only the row order randomised
         tr_sh = tr_idx.copy()
         rng.shuffle(tr_sh)
         m_all = S.make_model().fit(X[tr_sh], y[tr_sh])
         p_A = m_all.predict_proba(X[te])[:, 1]
         ece_A = S.ece(y[te], p_A)
-        # E 행 — 검증군 라벨을 쓴 Oracle Platt 상한
+        # row E - the oracle Platt bound, using the held-out labels
         p_E = platt(p_A, y[te], p_A)
         ece_E = S.ece(y[te], p_E)
-        # 보정셋 분할 — 두 임의성 동시
+        # the calibration split - both sources of arbitrariness at once
         fit_i, cal_i = joint_split(yr, tr_idx, n_cal, rng)
         m_fit = S.make_model().fit(X[fit_i], y[fit_i])
         p_cal = m_fit.predict_proba(X[cal_i])[:, 1]
@@ -232,7 +239,7 @@ def run(name, fn, reps, done):
             t = "conf%d" % int(round((1 - a) * 100))
             for kk in ("marginal", "pos", "neg", "empty"):
                 row["%s_%s" % (t, kk)] = c[kk]
-        # 이 반복에서 가장 잘 듣는 배포 가능 방법 (B·C 중) 과 전체 중 최선
+        # the best deployable method of this repeat (among B and C), and the best overall
         _dep = {"B": row["ece_B"], "C": row["ece_C"]}
         row["best_deployable"] = min(_dep, key=_dep.get)
         _all = {"B": row["ece_B"], "C": row["ece_C"], "D": row["ece_D"]}
@@ -240,20 +247,21 @@ def run(name, fn, reps, done):
         append_row(row)
         if (r_i + 1) % 10 == 0 or r_i == 0:
             progress(
-                "%s %d/%d 완료 (ece_B %.4f, conf90 %.4f)"
+                "%s %d/%d done (ece_B %.4f, conf90 %.4f)"
                 % (name, r_i + 1, reps, row["ece_B"], row["conf90_marginal"])
             )
-    log("  반복 완료")
+    log("  repeats finished")
     log("")
 
 
 def ref_values():
-    """§10·§11 본문 표가 쓰는 그 값을 읽는다.
+    """Read the values the §10 and §11 tables in the text actually use.
 
-    처음에는 tiebreak_sensitivity.csv 의 '현행 구현' 행을 참조값으로 썼는데,
-    그 스크립트는 모델을 따로 적합하므로 본문 표의 숫자와 다르다(§9.6 의 두
-    번째 읽는 법). 참조값이 두 가지면 보고서와 이 요약이 서로 다른 숫자를
-    말하게 되므로, 본문이 읽는 파일에서 직접 가져온다.
+    The 'current implementation' row of tiebreak_sensitivity.csv was used as
+    the reference at first, but that script fits its own model, so its
+    numbers differ from the tables (the second reading note of §9.6). Two
+    reference values would make the report and this summary quote different
+    numbers, so they are taken from the file the text reads.
     """
     rp = os.path.join(RES, "recalibration_results.csv")
     cp = os.path.join(RES, "conformal_prediction.csv")
@@ -295,31 +303,38 @@ def ref_values():
 
 def judge(reps, ref):
     if not os.path.exists(OUT):
-        log("계산된 반복이 없다 — 중단한다.")
+        log("no repeat was computed - stopping.")
         return
     d = pd.read_csv(OUT)
     QTY = [
-        ("ece_A", "A 무보정 ECE"),
-        ("ece_Ap", "A' 보정셋 제외 ECE"),
+        ("ece_A", "A no recalibration ECE"),
+        ("ece_Ap", "A' calibration set held out ECE"),
         ("ece_B", "B Platt ECE"),
         ("ece_C", "C Isotonic ECE"),
-        ("ece_D", "D 사전확률 ECE"),
-        ("ece_E", "E Oracle 상한 ECE"),
-        ("rec_B", "B 회복률 (%)"),
-        ("rec_C", "C 회복률 (%)"),
-        ("rec_D", "D 회복률 (%)"),
-        ("conf90_marginal", "conformal 90 커버리지"),
-        ("conf80_marginal", "conformal 80 커버리지"),
-        ("conf90_empty", "conformal 90 공집합률"),
+        ("ece_D", "D prior-shift ECE"),
+        ("ece_E", "E oracle bound ECE"),
+        ("rec_B", "B recovery (%)"),
+        ("rec_C", "C recovery (%)"),
+        ("rec_D", "D recovery (%)"),
+        ("conf90_marginal", "conformal 90 coverage"),
+        ("conf80_marginal", "conformal 80 coverage"),
+        ("conf90_empty", "conformal 90 empty-set rate"),
         ("auroc_A", "A AUROC"),
     ]
     for ds, g in d.groupby("dataset", sort=False):
         log("=" * 124)
-        log("%s   반복 %d회 — 평균을 새 점추정값으로 쓴다" % (ds, len(g)))
+        log("%s   %d repeats - the mean becomes the new point estimate" % (ds, len(g)))
         log("=" * 124)
         log(
             "%-26s %10s %10s %10s %-20s %12s"
-            % ("수치", "평균", "표준편차", "표준오차", "2.5-97.5 백분위", "현행값 거리")
+            % (
+                "quantity",
+                "mean",
+                "SD",
+                "SE",
+                "2.5-97.5 percentile",
+                "distance from the current value",
+            )
         )
         log("-" * 124)
         for col, lab in QTY:
@@ -334,34 +349,41 @@ def judge(reps, ref):
             cur, dist = "—", "—"
             if ref is not None and ds in ref and col in ref[ds]:
                 cur = float(ref[ds][col])
-                # 표즜편트가 사실상 0 이면 SD 단위가 무의미하다.
+                # an SD of effectively 0 makes the SD unit meaningless.
                 dist = "%+.1f SD" % ((cur - m) / sd) if sd > 1e-9 else "Δ%+.4f" % (cur - m)
                 if not (float(v.min()) <= cur <= float(v.max())):
-                    dist += " *범위밖*"
+                    dist += " *outside*"
             log("%-26s %10.4f %10.4f %10.4f [%8.4f, %8.4f] %12s" % (lab, m, sd, se, lo, hi, dist))
         log("")
-        # 결론이 모든 반복에서 유지되는가
+        # do the conclusions hold in every repeat?
         n = len(g)
         c1 = int((g.conf90_marginal < 0.90).sum())
         c2 = int((g.rec_B < 100).sum())
-        log("  결론 점검 (반복 %d회 중)" % n)
-        log("    C1 conformal 90%% 커버리지가 명목값 미달: %d/%d" % (c1, n))
-        log("    C2 학습군 내부 Platt 회복률이 100%% 미만: %d/%d" % (c2, n))
+        log("  checking the conclusions (over %d repeats)" % n)
+        log("    C1 conformal 90%% coverage below nominal: %d/%d" % (c1, n))
+        log("    C2 recovery of Platt inside the training set under 100%%: %d/%d" % (c2, n))
         _bd = g.best_deployable.value_counts()
         _ba = g.best_any.value_counts()
         log(
-            "    배포 가능(B·C) 중 최선: %s"
-            % ", ".join("%s %d회" % (k, int(vv)) for k, vv in _bd.items())
+            "    best deployable (B or C): %s"
+            % ", ".join("%s %d times" % (k, int(vv)) for k, vv in _bd.items())
         )
-        log("    B·C·D 중 최선: %s" % ", ".join("%s %d회" % (k, int(vv)) for k, vv in _ba.items()))
+        log(
+            "    best of B, C and D: %s"
+            % ", ".join("%s %d times" % (k, int(vv)) for k, vv in _ba.items())
+        )
         log("")
-    # C3 — 두 데이터셋의 최선 방법이 다른가
+    # C3 - do the two datasets have different best methods?
     log("=" * 124)
-    log("판정")
+    log("verdict")
     log("=" * 124)
-    log("[읽는 법] 평균은 임의 선택에 의존하지 않는다. **본문 표의 숫자를 이 평균과")
-    log("          백분위 범위로 바꾸면 한계 12번의 '임의적' 이 사라진다.**")
-    log("          결론 점검이 반복 전부에서 성립해야 '결론은 유지된다' 고 쓸 수 있다.")
+    log("[how to read] The mean does not depend on the arbitrary choice. **Replacing")
+    log(
+        "              the numbers in the tables with this mean and percentile range removes the 'arbitrary' of limitation 12.**"
+    )
+    log(
+        "              The conclusion checks have to hold in every repeat before 'the conclusions hold' can be written."
+    )
     log("")
     dsl = list(d.dataset.unique())
     if len(dsl) == 2:
@@ -372,22 +394,22 @@ def judge(reps, ref):
         for i in range(nn):
             if ga.sort_values("rep").best_any.iloc[i] == gb.sort_values("rep").best_any.iloc[i]:
                 same += 1
-        log("  C3 두 데이터셋의 최선 방법이 **같은** 반복: %d/%d" % (same, nn))
+        log("  C3 repeats where the two datasets share a best method: %d/%d" % (same, nn))
         if same == 0:
-            log("     → **모든 반복에서 다르다. §10 의 '단일 권고안을 낼 수 없다' 가")
-            log("       임의 선택의 산물이 아니다.**")
+            log("     -> **they differ in every repeat. The 'no single recommendation' of §10")
+            log("       is not an artefact of the arbitrary choice.**")
         elif same == nn:
-            log("     → **모든 반복에서 같다. §10 의 서술을 고쳐야 한다.**")
+            log("     -> **they agree in every repeat. The wording of §10 has to change.**")
         else:
             log(
-                "     → **반복에 따라 갈린다(%d/%d). §10 의 서술을 그 비율로 바꿔야 한다.**"
+                "     -> **it depends on the repeat (%d/%d). The wording of §10 has to carry that proportion.**"
                 % (same, nn)
             )
     log("")
     for ds, g in d.groupby("dataset", sort=False):
         log(
-            "  %s — 본문에 쓸 형태: B 회복률 %.1f%% [%.1f, %.1f], "
-            "conformal 90 커버리지 %.4f [%.4f, %.4f]"
+            "  %s - the form for the text: B recovery %.1f%% [%.1f, %.1f], "
+            "conformal 90 coverage %.4f [%.4f, %.4f]"
             % (
                 ds,
                 g.rec_B.mean(),
@@ -399,7 +421,7 @@ def judge(reps, ref):
             )
         )
     log("")
-    log("저장: %s" % OUT)
+    log("saved: %s" % OUT)
 
 
 def main():
@@ -410,17 +432,21 @@ def main():
     a = ap.parse_args()
     if a.fresh and os.path.exists(OUT):
         os.remove(OUT)
-    log("§10·§11 의 점추정값에서 임의성을 없앤다 — 한계 12번")
-    log("경계 동점 배정·적합셋 행 순서·전체학습 행 순서를 **동시에** 무작위화하고")
-    log("그 평균을 새 점추정값으로 쓴다. 반복 %d회, 시드 %d" % (a.reps, S.SEED))
+    log("Removing the arbitrariness from the point estimates of §10 and §11 - limitation 12")
+    log(
+        "Boundary ties, fitting-set row order and whole-training row order are randomised **together**"
+    )
+    log("and the mean becomes the new point estimate. %d repeats, seed %d" % (a.reps, S.SEED))
     log("")
     ref = ref_values()
     done = done_set()
     if done and not a.judge_only:
-        log("이미 끝난 반복 %d개를 건너뛴다 (재개). 처음부터는 --fresh." % len(done))
+        log(
+            "%d repeats already done are skipped (resuming). Use --fresh to start over." % len(done)
+        )
         log("")
     if not a.judge_only:
-        progress("실행 시작 (반복 %d회, 이미 끝난 %d개)" % (a.reps, len(done)))
+        progress("starting (%d repeats, %d already done)" % (a.reps, len(done)))
         for name, fn in S.DATASETS:
             run(name, fn, a.reps, done)
     judge(a.reps, ref)

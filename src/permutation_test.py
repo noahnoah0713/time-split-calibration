@@ -1,55 +1,55 @@
 """
-순열 검정 (단일 출처) — 시간분할 성능 저하의 유의성
+Permutation test (the single source) - is the loss of performance under the
+time split significant?
 
-왜 별도 스크립트인가
---------------------
-기존에는 stats_analysis.py(DILIrank)와 dictrank_pipeline.py(DICTrank)가
-각자 순열 검정을 200회씩 돌렸다. 세 가지 문제가 있었다.
+Why this is a separate script
+-----------------------------
+stats_analysis.py (DILIrank) and dictrank_pipeline.py (DICTrank) each used to
+run 200 permutations of their own. That had three problems.
 
-  1) p = 0/200 이 "0.0000"으로 출력되었다. 순열 p-value는 0이 될 수
-     없다. 유한 번 추출한 순열에서 초과 사례가 하나도 없다는 것은
-     "p가 0"이 아니라 "p가 1/(N+1)보다 작다"는 뜻이다.
-     Phipson & Smyth (2010)의 편향 보정 추정량을 쓴다:
+  1) p = 0/200 printed as "0.0000". A permutation p-value cannot be 0. No
+     draw exceeding the observed value in a finite set of permutations means
+     p is below 1/(N+1), not that p is 0. The bias-corrected estimator of
+     Phipson & Smyth (2010) is used:
 
          p = (1 + #{null <= observed}) / (1 + N_valid)
 
-     이 값은 정확히 불편(unbiased)하며 절대 0이 되지 않는다.
+     It is exactly unbiased and never 0.
 
-  2) dictrank_pipeline.py는 처리된 CSV를 다시 만들기 때문에 구조
-     필터(apply_structure_filter.py) 이후의 재실행 목록에서 제외되어
-     있다. 그래서 DICTrank 쪽 p값만 필터 이전 값으로 남아 있었다.
-     두 데이터셋을 한 스크립트에서 돌려 이 불일치를 없앤다.
+  2) dictrank_pipeline.py rebuilds the processed CSVs, so it is off the
+     re-run list after apply_structure_filter.py. The DICTrank p-value alone
+     was therefore left at a pre-filter value. Running both datasets in one
+     script removes that inconsistency.
 
-  3) 200회는 XGBoost 재학습 비용 때문에 택한 숫자였다. 여기서는
-     프로세스 병렬 + 중단 재개를 넣어 1,000회를 현실적인 시간에
-     돌린다.
+  3) 200 was chosen for the cost of refitting XGBoost. With process
+     parallelism and a resume cache, 1,000 draws run in a realistic time.
 
-설계
-----
-  - 귀무분포: 시간분할과 "동일한 검증군 크기"의 무작위 분할을
-    N_PERM회 반복해 얻은 AUROC 분포.
-  - 난수 seed는 기존과 동일하게 SEED+i 를 쓴다. 따라서 앞의 200회는
-    기존 실행과 같은 분할을 재현한다.
-  - 각 XGBoost는 n_jobs=1로 두고 프로세스 4개로 병렬화한다.
-    (작은 데이터에서는 스레드 병렬보다 프로세스 병렬이 빠르다.)
-  - 중간 결과를 results/permutation_partial_<데이터셋>.csv 에
-    계속 기록한다. 중단 후 같은 명령을 다시 실행하면 남은 회차부터
-    이어서 돈다.
-
-사용법
+Design
 ------
-    python src/permutation_test.py            # N_PERM=1000 (기본)
-    N_PERM=200 python src/permutation_test.py # 빠른 확인용
+  - The null distribution is the AUROC of N_PERM random splits at the *same
+    held-out size* as the time split.
+  - The seeds are SEED+i as before, so the first 200 draws reproduce the
+    splits of the earlier runs.
+  - Each XGBoost runs at n_jobs=1 across four processes. (On data this small,
+    process parallelism beats thread parallelism.)
+  - Progress is written to results/permutation_partial_<dataset>.csv as it
+    goes. Re-running the same command after an interruption continues from
+    where it stopped.
 
-출력
-----
-    results/permutation_test.csv           <- 다른 스크립트가 읽는 단일 출처
+Usage
+-----
+    python src/permutation_test.py            # N_PERM=1000 (default)
+    N_PERM=200 python src/permutation_test.py # a quick check
+
+Output
+------
+    results/permutation_test.csv           <- the single source other scripts read
     results/permutation_test_summary.txt
     results/permutation_null_dilirank.csv
     results/permutation_null_dictrank.csv
 
-참고문헌
---------
+Reference
+---------
     Phipson B, Smyth GK. Permutation P-values should never be zero:
     calculating exact P-values when permutations are randomly drawn.
     Stat Appl Genet Mol Biol. 2010;9(1):Article39.
@@ -57,13 +57,14 @@
 
 import os
 
-# XGBoost(OpenMP)를 여러 프로세스로 돌리기 전에 스레드 수를 1로 고정한다.
-#   (1) OpenMP 런타임이 이미 올라온 프로세스를 fork 하면 자식이 교착된다.
-#       아래에서 spawn 컨텍스트를 쓰지만 스레드도 함께 묶어 둔다.
-#   (2) XGBoost 의 hist 트리법은 deterministic_histogram 기본값 때문에
-#       스레드 수와 무관하게 같은 결과를 내지만, 고정해 두면 그 가정에
-#       기대지 않아도 된다. 실행 직후 관측 AUROC 를
-#       baseline_cv_per_fold.csv 와 대조해 실제로 같은지 확인한다.
+# Pin the thread count to 1 before running XGBoost (OpenMP) across processes.
+#   (1) Forking a process that has already started the OpenMP runtime
+#       deadlocks the child. A spawn context is used below, and the threads
+#       are pinned as well.
+#   (2) XGBoost's hist tree method gives the same result at any thread count
+#       because deterministic_histogram defaults on, but pinning removes any
+#       need to rely on that. The observed AUROC is checked against
+#       baseline_cv_per_fold.csv right after the run to confirm it.
 for _v in (
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
@@ -100,11 +101,11 @@ RES.mkdir(exist_ok=True)
 SEED, CUTOFF = 42, 2010
 N_PERM = int(os.environ.get("N_PERM", "1000"))
 N_WORKERS = int(os.environ.get("N_WORKERS", str(min(4, os.cpu_count() or 1))))
-CHUNK = int(os.environ.get("CHUNK", "20"))  # 이만큼 끝날 때마다 중간 저장
+CHUNK = int(os.environ.get("CHUNK", "20"))  # save progress every this many draws
 
 DATASETS = [
-    ("DILIrank", "dilirank2_with_year.csv", "간독성"),
-    ("DICTrank", "dictrank_processed.csv", "심장독성"),
+    ("DILIrank", "dilirank2_with_year.csv", "hepatotoxicity"),
+    ("DICTrank", "dictrank_processed.csv", "cardiotoxicity"),
 ]
 
 log_lines = []
@@ -115,9 +116,9 @@ def log(m=""):
     log_lines.append(str(m))
 
 
-# ------------------------------------------------------------ 공통 함수
+# ------------------------------------------------------------ shared
 def featurize(smiles):
-    """ECFP4(2048비트) + RDKit 기술자 6종. 다른 스크립트와 동일."""
+    """ECFP4 (2048 bits) + six RDKit descriptors. As in the other scripts."""
     fps, desc = [], []
     for smi in smiles:
         m = Chem.MolFromSmiles(smi)
@@ -148,17 +149,17 @@ def make_model(n_jobs=1):
     )
 
 
-# ------------------------------------------------- 워커 (프로세스마다 1회 초기화)
+# ------------------------------------------------- worker (initialised once per process)
 _G = {}
 
 
 def _init(X, y, n_test):
-    """프로세스마다 한 번만 실행. 특징행렬을 워커 전역에 얹어 둔다."""
+    """Runs once per process, putting the feature matrix in the worker's globals."""
     _G["X"], _G["y"], _G["n_test"] = X, y, n_test
 
 
 def _one_perm(i):
-    """i번째 무작위 분할의 검증군 AUROC. 한쪽 클래스만 나오면 None."""
+    """Held-out AUROC of the i-th random split. None if one class is missing."""
     X, y, n_test = _G["X"], _G["y"], _G["n_test"]
     r = np.random.default_rng(SEED + i)
     idx = r.permutation(len(y))
@@ -169,14 +170,15 @@ def _one_perm(i):
     return i, float(roc_auc_score(y[te_i], mm.predict_proba(X[te_i])[:, 1]))
 
 
-# ------------------------------------------------------------ 중단 재개
+# ------------------------------------------------------------ resume
 def _fingerprint(df, n_test):
-    """재개 캐시가 지금 데이터에서 나온 것인지 판별하는 지문.
+    """A fingerprint telling whether the resume cache came from the current data.
 
-    2026-09-21 사고: 라벨충돌 필터를 적용해 데이터가 바뀌었는데
-    (DICTrank n=932 -> 919) 필터 이전에 저장된 partial 캐시를 그대로
-    이어받아, 관측값은 필터 후 / 귀무분포는 필터 전이 되는 일이
-    있었다. 지문이 다르면 캐시를 버리고 처음부터 다시 돈다.
+    The incident of 2026-09-21: the label-conflict filter changed the data
+    (DICTrank n=932 -> 919) and a partial cache saved before the filter was
+    picked up as it was, leaving the observed value post-filter and the null
+    distribution pre-filter. A differing fingerprint discards the cache and
+    starts again.
     """
     h = hashlib.sha1("\n".join(sorted(df["smiles"].astype(str))).encode("utf-8")).hexdigest()
     return {
@@ -195,19 +197,19 @@ def load_partial(path, fp):
         return {}
     if not meta.exists():
         log(
-            f"  [캐시 폐기] {path.name} 에 지문 파일이 없다. "
-            f"어느 데이터에서 나온 것인지 확인할 수 없으므로 버린다."
+            f"  [cache discarded] {path.name} has no fingerprint file. "
+            f"There is no way to tell what data it came from, so it is dropped."
         )
         return {}
     old = json.loads(meta.read_text(encoding="utf-8"))
     if old != fp:
         diff = [k for k in fp if old.get(k) != fp[k]]
         log(
-            f"  [캐시 폐기] 데이터가 바뀌었다 (불일치: {', '.join(diff)}). "
-            f"귀무분포를 처음부터 다시 계산한다."
+            f"  [cache discarded] the data changed (differing: {', '.join(diff)}). "
+            f"The null distribution is recomputed from the start."
         )
         for k in diff:
-            log(f"      {k}: 캐시 {old.get(k)} -> 현재 {fp[k]}")
+            log(f"      {k}: cache {old.get(k)} -> now {fp[k]}")
         return {}
     return {
         int(r.i): (None if pd.isna(r.null_auroc) else float(r.null_auroc))
@@ -224,11 +226,11 @@ def save_partial(path, done, fp):
     )
 
 
-# ------------------------------------------------------------ 데이터셋 1개
+# ------------------------------------------------------------ one dataset
 def run(name, filename, endpoint):
     path = PROC / filename
     if not path.exists():
-        log(f"[건너뜀] {name}: {path} 없음")
+        log(f"[skipped] {name}: {path} missing")
         return None
 
     df = pd.read_csv(path).dropna(subset=["approval_year", "y", "smiles"]).copy()
@@ -242,15 +244,15 @@ def run(name, filename, endpoint):
     n_test = int(te_m.sum())
 
     log("=" * 70)
-    log(f"{name} ({endpoint})  n={len(df)}  학습군 {tr_m.sum()} / 검증군 {n_test}")
+    log(f"{name} ({endpoint})  n={len(df)}  train {tr_m.sum()} / held out {n_test}")
     log("=" * 70)
 
-    # 관측값 — 다른 스크립트와 같은 조건(n_jobs=-1)으로 한 번만 학습
+    # the observed value - fitted once under the same conditions as the other scripts (n_jobs=-1)
     m0 = make_model(n_jobs=1).fit(X[tr_m], y[tr_m])
     auc_t = float(roc_auc_score(y[te_m], m0.predict_proba(X[te_m])[:, 1]))
-    log(f"  [관측] 시간분할 AUROC = {auc_t:.4f}")
+    log(f"  [observed] time-split AUROC = {auc_t:.4f}")
 
-    # baseline_cv_per_fold.csv 와 교차 확인 (있으면)
+    # cross-check against baseline_cv_per_fold.csv where it exists
     cvp = RES / "baseline_cv_per_fold.csv"
     if cvp.exists():
         cv = pd.read_csv(cvp)
@@ -258,21 +260,21 @@ def run(name, filename, endpoint):
         if len(s):
             ref = float(s.iloc[0]["AUROC"])
             d = abs(ref - auc_t)
-            mark = "일치" if d < 5e-4 else f"차이 {d:.4f} <-- 확인 필요"
-            log(f"  [대조] baseline_cv_per_fold.csv 의 temporal AUROC " f"{ref:.4f}  ({mark})")
+            mark = "same" if d < 5e-4 else f"difference {d:.4f} <-- needs checking"
+            log(f"  [check] the temporal AUROC in baseline_cv_per_fold.csv " f"{ref:.4f}  ({mark})")
 
     part = RES / f"permutation_partial_{name.lower()}.csv"
     fp = _fingerprint(df, n_test)
     done = load_partial(part, fp)
     todo = [i for i in range(N_PERM) if i not in done]
     if done:
-        log(f"  [재개] 이미 끝난 {len(done)}회를 건너뛰고 {len(todo)}회 진행")
-    log(f"  무작위 분할 {N_PERM}회 (프로세스 {N_WORKERS}개, 남은 {len(todo)}회)")
+        log(f"  [resume] skipping the {len(done)} already done, running {len(todo)}")
+    log(f"  {N_PERM} random splits ({N_WORKERS} processes, {len(todo)} remaining)")
 
     t0 = time.time()
     if todo:
-        # fork 가 아니라 spawn 을 쓴다. fork 는 OpenMP 가 올라온 뒤에
-        # 자식을 만들면 교착되고, macOS 기본값도 spawn 이다.
+        # spawn rather than fork. Forking after OpenMP has started deadlocks the
+        # child, and spawn is the macOS default anyway.
         with ProcessPoolExecutor(
             max_workers=N_WORKERS,
             mp_context=mp.get_context("spawn"),
@@ -285,7 +287,10 @@ def run(name, filename, endpoint):
                     save_partial(part, done, fp)
                     el = time.time() - t0
                     eta = el / k * (len(todo) - k)
-                    log(f"    {k}/{len(todo)}   경과 {el/60:.1f}분 / " f"남은 예상 {eta/60:.1f}분")
+                    log(
+                        f"    {k}/{len(todo)}   elapsed {el/60:.1f} min / "
+                        f"about {eta/60:.1f} min left"
+                    )
 
     null = np.array([v for v in done.values() if v is not None])
     n_valid = len(null)
@@ -294,17 +299,19 @@ def run(name, filename, endpoint):
     p_phipson = (1 + n_le) / (1 + n_valid)
     p_raw = n_le / n_valid if n_valid else np.nan
 
-    log(f"  귀무분포 평균 {null.mean():.4f} (SD {null.std(ddof=1):.4f})")
-    log(f"  2.5-97.5 백분위: {np.percentile(null,2.5):.4f} - " f"{np.percentile(null,97.5):.4f}")
+    log(f"  null mean {null.mean():.4f} (SD {null.std(ddof=1):.4f})")
+    log(
+        f"  2.5-97.5 percentile: {np.percentile(null,2.5):.4f} - " f"{np.percentile(null,97.5):.4f}"
+    )
     log(f"  ΔAUROC = {null.mean() - auc_t:+.4f}")
     log(
-        f"  귀무분포 중 관측값 이하: {n_le}/{n_valid}"
-        + (f"  (클래스 부족으로 버린 분할 {n_skip}회)" if n_skip else "")
+        f"  null draws at or below the observed value: {n_le}/{n_valid}"
+        + (f"  ({n_skip} splits discarded for a missing class)" if n_skip else "")
     )
-    log(f"  p (Phipson-Smyth) = {p_phipson:.4f}   <-- 논문에 쓸 값")
-    log(f"  p (단순 비율)      = {p_raw:.4f}")
-    log(f"  {'*유의*' if p_phipson < 0.05 else '(유의하지 않음)'}")
-    log(f"  소요 {(time.time()-t0)/60:.1f}분")
+    log(f"  p (Phipson-Smyth) = {p_phipson:.4f}   <-- the value for the paper")
+    log(f"  p (plain proportion) = {p_raw:.4f}")
+    log(f"  {'*significant*' if p_phipson < 0.05 else '(not significant)'}")
+    log(f"  took {(time.time()-t0)/60:.1f} min")
     log()
 
     pd.DataFrame({"null_auroc": null}).to_csv(
@@ -326,40 +333,43 @@ def run(name, filename, endpoint):
         "n_perm_requested": N_PERM,
         "n_perm_valid": n_valid,
         "n_le_observed": n_le,
-        "p_permutation": p_phipson,  # 논문 값
+        "p_permutation": p_phipson,  # the value for the paper
         "p_raw_proportion": p_raw,
         "p_estimator": "Phipson-Smyth (1+r)/(1+n)",
     }
 
 
 def main():
-    log("순열 검정 — 시간분할 AUROC vs 동일 크기 무작위 분할")
-    log(f"N_PERM={N_PERM}, 프로세스 {N_WORKERS}개, seed {SEED}, 절단 {CUTOFF}년")
+    log("Permutation test - time-split AUROC against random splits of the same size")
+    log(f"N_PERM={N_PERM}, {N_WORKERS} processes, seed {SEED}, cut-off {CUTOFF}")
     log()
 
     rows = [r for r in (run(*d) for d in DATASETS) if r]
     if not rows:
-        log("실행된 데이터셋 없음.")
+        log("no dataset was run.")
         sys.exit(1)
 
     out = pd.DataFrame(rows)
     out.to_csv(RES / "permutation_test.csv", index=False)
 
     log("=" * 70)
-    log("요약")
+    log("summary")
     log("=" * 70)
     for r in rows:
         log(
-            f"  {r['dataset']:9s} 시간분할 {r['auroc_temporal']:.4f} vs "
-            f"무작위 {r['null_mean']:.4f}  "
+            f"  {r['dataset']:9s} time split {r['auroc_temporal']:.4f} against "
+            f"random {r['null_mean']:.4f}  "
             f"Δ{r['delta_auroc']:+.4f}  p={r['p_permutation']:.4f}"
         )
     log()
-    log("p는 Phipson-Smyth 편향보정 추정량 (1+r)/(1+n) 이므로 0이 되지 않는다.")
-    log(f"관측값 이하 사례가 0일 때의 하한은 p = 1/{N_PERM+1} " f"= {1/(N_PERM+1):.4f} 이다.")
+    log("p is the Phipson-Smyth bias-corrected estimator (1+r)/(1+n) and so is never 0.")
+    log(
+        f"With no draw at or below the observed value the floor is p = 1/{N_PERM+1} "
+        f"= {1/(N_PERM+1):.4f}."
+    )
 
     (RES / "permutation_test_summary.txt").write_text("\n".join(log_lines), encoding="utf-8")
-    log(f"\n저장: {RES/'permutation_test.csv'}")
+    log(f"\nsaved: {RES/'permutation_test.csv'}")
     log(f"      {RES/'permutation_test_summary.txt'}")
 
 
