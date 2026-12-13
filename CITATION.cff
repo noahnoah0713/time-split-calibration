@@ -7,7 +7,6 @@ type: software
 authors:
   - family-names: Lee
     given-names: Noah
-    alias: 이노아
     orcid: "https://orcid.org/0009-0009-7176-3287"
 version: v1.0
 date-released: "2026-10-27"
