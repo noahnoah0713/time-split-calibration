@@ -99,6 +99,7 @@ results/*_english*.log
 #                         by the figure scripts on demand
 _backup/
 figures/deck/
+src/make_deck_figures.py
 src/figs/fonts/
 src/figs/probs_cache.pkl
 

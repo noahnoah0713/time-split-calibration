@@ -115,13 +115,16 @@ No value in the report is transcribed. `make_report.py` and `make_tables.py`
 read every number out of `results/` and format it; five scripts then check the
 result from both directions.
 
-| Script | Checks |
-|---|---|
-| `verify9.py` | every number in the report back to the file it came from, and re-runs the generator to confirm the document on disk is its output |
-| `verify10.py` | the other way: builds the expected strings from `results/` and looks for them in the document, cell by cell |
-| `verify11.py` | the 32-cell model × representation grid agrees between the two scripts that compute it |
-| `verify12.py` | the same for the manuscript prose; skips itself when the manuscript is absent, as it is here |
-| `verify_state.py` | hashes of the data, the code and the results, so drift between them is visible |
+- `verify9.py` traces every number in the report back to the file it came from,
+  and re-runs the generator to confirm the document on disk is its output.
+- `verify10.py` goes the other way, building the expected strings from
+  `results/` and looking for them in the document, cell by cell.
+- `verify11.py` checks that the 32-cell model × representation grid agrees
+  between the two scripts that compute it.
+- `verify12.py` does the same for the manuscript prose, and skips itself when
+  the manuscript is absent, as it is here.
+- `verify_state.py` records hashes of the data, the code and the results, so
+  drift between them is visible.
 
 `tests/` compares the shared metric functions against arithmetic done by hand
 — 54 unit tests in four files, run with `python -m unittest discover -s tests`.
@@ -140,8 +143,13 @@ What this does not cover: whether the rules are the right ones — the choice of
 control arm, estimator and test — which no script here can settle; the
 analysis-specific maths, where the bootstrap intervals, recalibrators,
 conformal coverage and multiplicity correction are checked only by agreeing
-with each other and by the end-to-end re-run; and the figures, since
-`make_figures.py` keeps no record of the values it plotted.
+with each other and by the end-to-end re-run.
+
+Figures are audited separately. Each generator in `src/figs/` refuses to write
+a file it cannot certify, and `src/figs/verify_fig1.py` to `verify_fig6.py`
+re-read the generator source to check every drawn number against the result
+file it came from, with `verify_figset.py` covering the set. They are run by
+hand rather than from `rerun_all.sh`.
 
 ---
 
@@ -172,6 +180,8 @@ recomputes those null distributions.
 | `record_env.py` | re-running it would overwrite the recorded environment |
 | `ev_years.py` | needs `data/raw/drugsfda/`; builds the evidence behind the seven approval-year candidates |
 | `atc_analysis.py`, `baseline.py` | superseded by `atc_kegg.py` and `temporal_split.py` + `baseline_cv.py`, kept because other scripts document their behaviour against them and they produced files under `data/processed/` |
+| `verify_refs.py` | checks the bibliography, which lives with the manuscript |
+| `figs/verify_fig*.py` | per-figure audits, run by hand |
 | `diff_ladder.py`, `diff_results.py` | diagnostics kept from tracking down earlier defects |
 
 Everything the report depends on is inside `rerun_all.sh`.
