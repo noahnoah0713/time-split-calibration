@@ -100,6 +100,9 @@ results/*_english*.log
 _backup/
 figures/deck/
 src/make_deck_figures.py
+
+# A bundle of the old history, kept beside the working copy during the move.
+_git_history_backup.bundle
 src/figs/fonts/
 src/figs/probs_cache.pkl
 
