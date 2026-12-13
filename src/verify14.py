@@ -113,8 +113,14 @@ def main():
         w = box[0] / BP  # mm
         want = placed.get(n, placed.get(n[:-4]))
         if want is None:
-            print("%-34s %7.1f      -       -       - X the manuscript does not use it" % (n, w))
-            nbad += 1
+            # Without the manuscript there is no placement width to compare against,
+            # so the real width is reported and nothing is judged. Counting these as
+            # problems made the check fail in CI, where the manuscript is absent.
+            verdict = "the manuscript does not use it" if have_man else "not checked"
+            if have_man:
+                nbad += 1
+            mark = "X " if have_man else ""
+            print("%-34s %7.1f      -       -       - %s%s" % (n, w, mark, verdict))
             continue
         sc = want / w
         font = TICK_PT * sc

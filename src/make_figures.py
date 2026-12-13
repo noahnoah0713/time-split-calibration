@@ -5,8 +5,6 @@ Layout
   - Submission figures are drawn at 170 mm, the J Cheminform full-page
     width. src/verify14.py re-measures every placed figure in the compiled
     document and checks the scale is 1.000.
-  - The graphical abstract below is the exception: it is drawn to the
-    journal's own 920 x 300 px specification, not to a text width.
   - Type is Helvetica Neue throughout; src/figs/figkit.py pins the sizes
     and refuses to fall back to another face.
   - Every figure is written twice: PDF (vector, for submission) and PNG
@@ -49,9 +47,7 @@ Figures
   requires.
 
 Usage
-    python src/make_figures.py submission   # the twelve figures
-    python src/make_figures.py supp         # the graphical abstract
-    python src/make_figures.py              # both
+    python src/make_figures.py              # the twelve figures
 
 Output
     figures/*.pdf, figures/*.png            (FIG_OUT overrides the folder)
@@ -273,220 +269,6 @@ def _split_facts():
     return out
 
 
-# ======================================================= graphical abstract
-# Journal specification (checked 2026-10-25): 920 x 300 px, at most
-# 150 KB, jpeg/png/svg, white background, colour encouraged.
-#
-# Two things to watch.
-#  1) 920 x 300 px is a very small canvas. Type set at 7-9 pt rasterises
-#     to about 10 px and blocks up, which is what happened on 2026-10-26.
-#     So the type is larger here and the wording shorter.
-#  2) The specification also takes svg, so a vector copy goes out too,
-#     with the text converted to paths (svg.fonttype="path") so it looks
-#     the same without the font installed. The svg is what is submitted;
-#     the png is the preview and the fallback.
-GA_W, GA_H, GA_DPI = 920, 300, 100
-GA_HIRES = 4  # scale of the reading copy
-
-
-def _ga_panel_rule(ax, x):
-    ax.plot([x, x], [0.06, 0.88], transform=ax.transAxes, color="#D0D0D0", lw=1.0)
-
-
-def _ga_draw(ax, f, d_auroc, ratio, d_ece):
-    """The graphical abstract. Type is sized to read at 920 px wide."""
-    for x in (0.345, 0.665):
-        _ga_panel_rule(ax, x)
-
-    def head(x, txt):
-        ax.text(
-            x,
-            0.915,
-            txt,
-            transform=ax.transAxes,
-            fontsize=13.0,
-            va="center",
-            fontweight="bold",
-        )
-
-    def note(x, y, txt, fs=8.5):
-        ax.text(x, y, txt, transform=ax.transAxes, fontsize=fs, va="center", color=C["gray"])
-
-    # ---- 1 design
-    head(0.022, "Split at approval year 2010")
-    note(0.022, 0.775, "two FDA reference lists, one model, one feature set")
-    for k, ds in enumerate(("DILIrank", "DICTrank")):
-        y = 0.50 - k * 0.235
-        col = DS_COLOR[ds]
-        d = f[ds]
-        ax.text(
-            0.022,
-            y,
-            ds,
-            transform=ax.transAxes,
-            fontsize=11.0,
-            color=col,
-            va="center",
-            fontweight="bold",
-        )
-        _rect(ax, 0.150, y - 0.075, 0.125, 0.15, ec=col, fc=col + "22", lw=1.1)
-        _rect(ax, 0.280, y - 0.075, 0.052, 0.15, ec=col, fc=col + "88", lw=1.1)
-        ax.text(
-            0.2125,
-            y,
-            "%d" % d["ntr"],
-            transform=ax.transAxes,
-            fontsize=11.5,
-            ha="center",
-            va="center",
-        )
-        ax.text(
-            0.306,
-            y,
-            "%d" % d["nte"],
-            transform=ax.transAxes,
-            fontsize=11.5,
-            ha="center",
-            va="center",
-        )
-    note(0.2125, 0.115, "trained on", 8.0)
-    note(0.306, 0.115, "held out", 8.0)
-
-    # ---- 2 result; the bar length is the ratio
-    head(0.368, "Calibration collapses")
-    note(0.368, 0.775, "calibration error against a matched random split")
-    unit = 0.042
-    for k, ds in enumerate(("DILIrank", "DICTrank")):
-        col = DS_COLOR[ds]
-        y = 0.50 - k * 0.235
-        ax.text(
-            0.368,
-            y,
-            ds,
-            transform=ax.transAxes,
-            fontsize=11.0,
-            color=col,
-            va="center",
-            fontweight="bold",
-        )
-        _rect(ax, 0.455, y + 0.012, unit, 0.062, ec=C["gray"], fc="#DCDCDC", lw=0.9)
-        _rect(ax, 0.455, y - 0.082, unit * ratio[ds], 0.062, ec=col, fc=col + "AA", lw=0.9)
-        ax.text(
-            0.455 + unit * ratio[ds] + 0.010,
-            y - 0.051,
-            "×%.2f" % ratio[ds],
-            transform=ax.transAxes,
-            fontsize=13.0,
-            va="center",
-            fontweight="bold",
-            color=col,
-        )
-    note(
-        0.368,
-        0.115,
-        "AUROC falls only %.3f and %.3f" % (d_auroc["DILIrank"], d_auroc["DICTrank"]),
-    )
-
-    # ---- 3 remedy
-    head(0.688, "One remedy survives")
-    note(0.688, 0.775, "refit as approvals accumulate, recalibrating each time")
-    for k, ds in enumerate(("DILIrank", "DICTrank")):
-        col = DS_COLOR[ds]
-        y = 0.50 - k * 0.235
-        ax.text(
-            0.688,
-            y,
-            ds,
-            transform=ax.transAxes,
-            fontsize=11.0,
-            color=col,
-            va="center",
-            fontweight="bold",
-        )
-        ax.text(
-            0.818,
-            y,
-            "ECE −%.3f" % abs(d_ece[ds]),
-            transform=ax.transAxes,
-            fontsize=13.0,
-            va="center",
-            fontweight="bold",
-            color=col,
-        )
-    note(0.688, 0.115, "an upper bound: labels assumed final at approval")
-
-
-def fig_graphical_abstract():
-    f = _split_facts()
-    perm = pd.read_csv(RES / "permutation_test.csv").set_index("dataset")
-    pc = pd.read_csv(RES / "prevalence_control.csv")
-    pre = pd.read_csv(RES / "prequential_retraining_delta.csv")
-    d_auroc, ratio, d_ece = {}, {}, {}
-    for ds in ("DILIrank", "DICTrank"):
-        d_auroc[ds] = float(perm.loc[ds, "delta_auroc"])
-        r = pc[
-            pc["dataset"].astype(str).str.startswith(ds)
-            & pc["setting"].astype(str).str.startswith("R1")
-        ]
-        assert len(r) == 1, ds
-        ratio[ds] = float(r.iloc[0]["ece_ratio"])
-        q = pre[
-            pre["dataset"].astype(str).str.startswith(ds)
-            & pre["arm"].astype(str).str.startswith("P2")
-        ]
-        assert len(q) == 1, ds
-        d_ece[ds] = float(q.iloc[0]["delta"])
-
-    # Three copies are written.
-    #   graphical_abstract.svg        submission vector, text as paths
-    #   graphical_abstract.png        submission raster, exactly 920x300 px
-    #   graphical_abstract_hires.png  reading copy, 4x = 3680x1200 px
-    # Why the reading copy exists - 920 x 300 px is the journal's size,
-    # not a screen size. Placed 130 mm wide in a report or a README it is
-    # only 180 dpi and the type blocks up (checked 2026-10-26). The same
-    # drawing is re-rendered at a higher dpi for the places people read.
-    made = []
-    for name, dpi in (
-        ("graphical_abstract.svg", GA_DPI),
-        ("graphical_abstract.png", GA_DPI),
-        ("graphical_abstract_hires.png", GA_DPI * GA_HIRES),
-    ):
-        with mpl.rc_context({"svg.fonttype": "path"}):
-            # Floating-point truncation once produced 918 px. The
-            # submission png is pasted onto white below to land exactly.
-            fig, ax = _blank((GA_W / GA_DPI + 1e-6, GA_H / GA_DPI + 1e-6))
-            fig.set_dpi(GA_DPI)
-            fig.patch.set_facecolor("white")
-            _ga_draw(ax, f, d_auroc, ratio, d_ece)
-            out = FIG / name
-            fig.savefig(out, dpi=dpi, bbox_inches=None, pad_inches=0, facecolor="white")
-            plt.close(fig)
-        made.append(out)
-
-    png = FIG / "graphical_abstract.png"
-    from PIL import Image
-
-    im = Image.open(png).convert("RGB")
-    if im.size != (GA_W, GA_H):
-        canvas = Image.new("RGB", (GA_W, GA_H), "white")
-        canvas.paste(im.crop((0, 0, min(im.width, GA_W), min(im.height, GA_H))), (0, 0))
-        canvas.save(png, optimize=True)
-        print("  size corrected: %dx%d -> %dx%d px" % (im.width, im.height, GA_W, GA_H))
-
-    with open(png, "rb") as fh:
-        hd = fh.read(33)
-    w = int.from_bytes(hd[16:20], "big")
-    h = int.from_bytes(hd[20:24], "big")
-    assert (w, h) == (GA_W, GA_H), (w, h)
-    for out in made:
-        kb = os.path.getsize(out) / 1024.0
-        # The 150 KB limit applies only to the two submitted copies.
-        if "hires" not in out.name:
-            assert kb <= 150, (out.name, kb)
-        print("  saved %s/%s  %.0f KB" % (FIG.name, out.name, kb))
-    print("     (submit the svg; use _hires.png in reports and the README)")
-
-
 # ========================================================= submission figures
 # One generator per figure in src/figs/. Each checks its own fonts, canvas
 # width, line weights and label collisions and prints PASS or FAIL on its
@@ -537,8 +319,6 @@ def main():
     print("building figures ...")
     if not only or "submission" in only:
         submission_figures()
-    if not only or "supp" in only:
-        fig_graphical_abstract()
     print("\ndone - see %s" % FIG)
     print("PDF is the vector copy for submission, PNG is 600 dpi for checking")
 
