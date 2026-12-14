@@ -8,7 +8,7 @@ authors:
   - family-names: Lee
     given-names: Noah
     orcid: "https://orcid.org/0009-0009-7176-3287"
-version: v2.0
+version: v1.0
 date-released: "2026-12-14"
 # The concept DOI goes here once Zenodo has minted one for this repository. It is left out
 # until then rather than pointing at the archive of the previous repository. A version DOI
