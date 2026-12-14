@@ -3,7 +3,7 @@
 Time-split validation of models for drug-induced liver injury and cardiotoxicity.
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23583593.svg)](https://doi.org/10.5281/zenodo.23583593)
-[![checks](https://github.com/noahnoah0713/calibration-collapse-time-split/actions/workflows/checks.yml/badge.svg)](https://github.com/noahnoah0713/calibration-collapse-time-split/actions/workflows/checks.yml)
+[![checks](https://github.com/noahnoah0713/time-split-calibration/actions/workflows/checks.yml/badge.svg)](https://github.com/noahnoah0713/time-split-calibration/actions/workflows/checks.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](environment.yml)
 

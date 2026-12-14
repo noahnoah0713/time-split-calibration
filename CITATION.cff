@@ -14,7 +14,7 @@ date-released: "2026-10-27"
 # so fixing one here goes stale immediately (as v0.1's version DOI did).
 doi: 10.5281/zenodo.23583593
 license: MIT
-repository-code: "https://github.com/noahnoah0713/calibration-collapse-time-split"
+repository-code: "https://github.com/noahnoah0713/time-split-calibration"
 abstract: >-
   Analysis code and results for two FDA toxicity datasets, DILIrank and
   DICTrank. Time-split validation degrades probability calibration far more
