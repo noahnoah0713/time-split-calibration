@@ -290,7 +290,7 @@ Each of the three control stages was repeated 200 times.
 
 ### 7.2 Correcting for matched sample size
 
-R2 and R3 **shrink the control n** in the course of subsampling to match prevalence - the control is 92 / 189 against the time split's 156 / 267. ECE, reliability and resolution are biased upwards as the sample per bin shrinks (bin-noise bias delta approximately sum o_b(1-o_b)/N), so the comparison was made with the control side alone inflated. The time-split held-out set was stratified-subsampled to the same n (200 repeats) to put both sides on the same size, and the computation redone.
+R2 and R3 **shrink the control n** in the course of subsampling to match prevalence - the control is 92 / 189 against the time split's 156 / 267. ECE, reliability and resolution are biased upwards as the sample per bin shrinks. For the squared terms the bias is exactly delta = sum_b (n_b/N).o_b(1-o_b)/n_b; ECE is an absolute deviation, so its own bias is about the square root of that. Either way the comparison was made with the control side alone inflated. The time-split held-out set was stratified-subsampled to the same n (200 repeats) to put both sides on the same size, and the computation redone.
 
 | Dataset | Control | n (control / observed) | ECE ratio | p | 2-term share | bin-noise difference delta (observed - control) |
 |---|---|---|---|---|---|---|

@@ -1314,7 +1314,8 @@ w()
 w(
     "R2 and R3 **shrink the control n** in the course of subsampling to match prevalence - the control is "
     "%d / %d against the time split's %d / %d. ECE, reliability and resolution are biased upwards as the sample per bin "
-    "shrinks (bin-noise bias delta approximately sum o_b(1-o_b)/N), so the comparison was made with the control side alone "
+    "shrinks. For the squared terms the bias is exactly delta = sum_b (n_b/N).o_b(1-o_b)/n_b; ECE is an absolute deviation, "
+    "so its own bias is about the square root of that. Either way the comparison was made with the control side alone "
     "inflated. The time-split held-out set was stratified-subsampled to the same n (200 repeats) to put both sides on the "
     "same size, and the computation redone."
     % (

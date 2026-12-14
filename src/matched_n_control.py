@@ -11,8 +11,10 @@ match prevalence:
     DILIrank  control n=92   against time split n=156
     DICTrank  control n=189  against time split n=267
 
-ECE, reliability and resolution are all biased upward by small per-bin counts
-(delta = sum o_b(1-o_b)/N), which has two consequences:
+ECE, reliability and resolution are all biased upward by small per-bin counts.
+For the squared terms the bias is exactly delta = sum_b (n_b/N).o_b(1-o_b)/n_b,
+which is the quantity bin_noise() computes below; ECE is an absolute deviation,
+so its own bias is about the square root of that. The bias has two consequences:
 
   (1) The permutation p is invalid. The observed value comes from n=156 and
       the 200 null draws from n=92. The two distributions differ even when
@@ -96,7 +98,11 @@ def stratified_subsample(y, idx, n_target, rng):
 
 
 def bin_noise(y, p, n_bins=S.N_BINS):
-    """Per-bin noise bias delta = sum_b n_b/N . o_b(1-o_b)/n_b = sum_b o_b(1-o_b)/N"""
+    """Bias of the squared bin terms, delta = sum_b n_b/N . o_b(1-o_b)/n_b.
+
+    Exact for reliability and resolution. ECE is an absolute deviation, so its
+    own bias is about the square root of this, not this.
+    """
     edges = np.linspace(0, 1, n_bins + 1)
     N = len(p)
     tot = 0.0
