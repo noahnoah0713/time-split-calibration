@@ -8,11 +8,11 @@ authors:
   - family-names: Lee
     given-names: Noah
     orcid: "https://orcid.org/0009-0009-7176-3287"
-version: v1.0
-date-released: "2026-10-27"
-# The concept DOI is recorded here. A version DOI is minted anew by Zenodo for each release,
-# so fixing one here goes stale immediately (as v0.1's version DOI did).
-doi: 10.5281/zenodo.23583593
+version: v2.0
+date-released: "2026-12-14"
+# The concept DOI goes here once Zenodo has minted one for this repository. It is left out
+# until then rather than pointing at the archive of the previous repository. A version DOI
+# is minted anew for each release, so fixing one here would go stale immediately.
 license: MIT
 repository-code: "https://github.com/noahnoah0713/time-split-calibration"
 abstract: >-
