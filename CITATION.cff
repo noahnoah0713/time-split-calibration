@@ -10,9 +10,9 @@ authors:
     orcid: "https://orcid.org/0009-0009-7176-3287"
 version: v1.0
 date-released: "2026-12-14"
-# The concept DOI goes here once Zenodo has minted one for this repository. It is left out
-# until then rather than pointing at the archive of the previous repository. A version DOI
-# is minted anew for each release, so fixing one here would go stale immediately.
+# The concept DOI. A version DOI is minted anew by Zenodo for each release, so fixing one
+# here would go stale immediately; this one always resolves to the newest release.
+doi: 10.5281/zenodo.25171672
 license: MIT
 repository-code: "https://github.com/noahnoah0713/time-split-calibration"
 abstract: >-

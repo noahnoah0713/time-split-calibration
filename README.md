@@ -2,7 +2,7 @@
 
 Time-split validation of models for drug-induced liver injury and cardiotoxicity.
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23583593.svg)](https://doi.org/10.5281/zenodo.23583593)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25171672.svg)](https://doi.org/10.5281/zenodo.25171672)
 [![checks](https://github.com/noahnoah0713/time-split-calibration/actions/workflows/checks.yml/badge.svg)](https://github.com/noahnoah0713/time-split-calibration/actions/workflows/checks.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](environment.yml)
@@ -196,7 +196,7 @@ package list is in `results/environment.json` and `results/environment.txt`;
 
 ## Citing
 
-This repository is archived on Zenodo. `10.5281/zenodo.23583593` is the
+This repository is archived on Zenodo. `10.5281/zenodo.25171672` is the
 concept DOI, which always resolves to the newest release and is the one in the
 badge above. To cite the exact version an analysis was run with, use that
 release's own DOI, shown on its Zenodo record.
