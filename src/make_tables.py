@@ -1850,8 +1850,8 @@ SUPP.table(
     "arm refits a model. The difference column must be negative for the filter to be doing "
     "anything beyond shrinking the sample. \\textbf{It is positive in %d of the %d non-zero "
     "settings}, and where negative it is small, so the sign is not stable. An "
-    "applicability-domain filter is therefore not a remedy for the calibration loss reported "
-    "in the main text." % (_npos, _nset),
+    "applicability-domain filter therefore did nothing for the calibration loss "
+    "reported in the main text in these data." % (_npos, _nset),
 )
 
 # ================================================================ T13 constant predictor
@@ -2482,7 +2482,7 @@ SUPP.table(
     "matched splits hold fewer compounds than the temporal validation set, which inflates "
     "the small-sample bias of ECE on their side, so the comparison is conservative. "
     "Calibration loss under temporal validation therefore does not reduce to the amount of "
-    "distribution shift."
+    "distribution shift a classifier can see in this feature space."
     % (
         f4(sm2m.shift_auc_gap.abs().max()),
         _win,
@@ -3130,8 +3130,9 @@ SUPP.table(
     "rule excludes almost every individual ATC class: the largest class "
     "in the DILIrank validation set holds %d compounds. Of those %d strata, "
     "%d show a ratio above one whose interval excludes one, with ratios "
-    "from %s to %s. The loss is therefore not concentrated anywhere, and no "
-    "subgroup-based rule for withholding probabilities follows from it."
+    "from %s to %s. The loss therefore appears in every subgroup large enough to "
+    "measure, and no subgroup-based rule for withholding probabilities follows "
+    "from these data; the strata the power rule removes are not evidence either way."
     % (
         int(_sgok.n_rep_valid.max()),
         len(_sgup),
