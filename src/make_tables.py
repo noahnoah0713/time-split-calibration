@@ -631,7 +631,10 @@ MAIN.table(
     "number of partitions with ECE at or above the temporal value; $r$ was 0 in %d of the six "
     "comparisons and %s in the remaining one. The value %s is the lower bound available at %d repeats, so %d of these "
     "$p$ values are at that bound and the true values are smaller. All six survive "
-    "Benjamini--Hochberg correction within this family, the largest $q$ being %s."
+    "Benjamini--Hochberg correction within this family, the largest $q$ being %s; "
+    "DICTrank R3, the weakest of the six, falls to $q$ = 0.0624 if all 77 tests in "
+    "the paper are corrected as one family, which is why its claim is carried by "
+    "the ratio and its interval rather than by its $p$ value."
     % (
         int(PCR[("DILIrank", "R1")].n_rep_valid),
         int(PCR[("DILIrank", "R2")].n),
@@ -1205,7 +1208,7 @@ SUPP.table(
     "errs upward, by %s to %s, and %d of the %d estimates make calibration worse rather than "
     "better. The best label-free result is %s for DILIrank and %s for DICTrank, against %s and %s "
     "for the oracle; for DICTrank the best available action is to do nothing. The common direction "
-    "of the error is the point: all four estimators start from the model's own scores or hard "
+    "of the error is the point: three of the four start from the model's own scores or hard "
     "predictions, and the temporal split has already pushed those upward (mean predicted "
     "probability %s and %s), so a score-based estimate reads more positives while the true "
     "prevalence has fallen. Estimating a prior from a model whose calibration has collapsed is "
@@ -1406,12 +1409,12 @@ SUPP.table(
     "trained on it. Arms A and D differ only in the era the training compounds come from, "
     "their size and positive rate being matched, so the gap between them is the concept-shift "
     "term. It is %s for DILIrank ($p$ = %s, %d of %d controls matched arm A) and %s for "
-    "DICTrank ($p$ = %s, %d of %d), so \\textbf{concept shift is demonstrated for "
-    "hepatotoxicity and not for cardiotoxicity}. Arm A2 separates Bemis--Murcko scaffolds "
+    "DICTrank ($p$ = %s, %d of %d), so \\textbf{a concept-shift signal is present for "
+    "drug-induced liver injury and not for cardiotoxicity}. Arm A2 separates Bemis--Murcko scaffolds "
     "across folds and costs only %s and %s of ECE, which rules out analogue leakage as the "
     "explanation for arm A. Arm B reproduces the temporal split of Table~\\ref{tab:split} to "
     "four decimals, which fixes this experiment on the same pipeline. Along the path A to D to "
-    "C to B the three increments sum exactly to %s and %s: era %s and %s, training prevalence "
+    "C to B the three increments sum to %s and %s, up to the rounding shown: era %s and %s, training prevalence "
     "%s and %s, training size %s and %s. \\textbf{The increments depend on the path order}, "
     "which distributes the interactions, and the negative size term means that enlarging the "
     "training set from the matched size to the full pre-2010 set slightly improved calibration, "
@@ -1503,13 +1506,13 @@ SUPP.table(
     "within one grid step, in both datasets. Regressed on the absolute gap, ECE rises by %s "
     "%s and %s %s per 0.10 of gap. The two sides are not symmetric: for DILIrank the slopes are "
     "%s below and %s above the held-out rate, against %s and %s for DICTrank, so overstating "
-    "the training prevalence is the more damaging error for hepatotoxicity only. The "
+    "the training prevalence is the more damaging error for liver injury only. The "
     "calibration slope stays near %s and %s throughout while reliability rises %s-fold and "
     "%s-fold, which locates the damage in the intercept rather than the spread of the "
     "predictions. \\textbf{This sweep should be read for shape and slope, not for shares}: its "
     "training set is held at %d and %d compounds, far below the %d and %d of the temporal "
     "split, which raises the zero-gap baseline and compresses the range. The shares belong to "
-    "Table~\\ref{tab:prev} and Table~\\ref{tab:concept}."
+    "Table~\\ref{tab:brier} and Table~\\ref{tab:concept}."
     % (
         _nrw,
         f2(_ecr["DILIrank"]),
@@ -2556,7 +2559,8 @@ SUPP.table(
     "The estimators are classify and count (CC), its adjusted (ACC) and "
     "probabilistic adjusted (PACC) forms, the "
     "Saerens--Latinne--Decaestecker expectation--maximisation procedure "
-    "(SLD/EM), the hard and soft forms of black-box shift estimation (BBSE), "
+    "(SLD/EM) both as published and with the base classifier Platt-scaled "
+    "first, the hard and soft forms of black-box shift estimation (BBSE), "
     "minimisation of the Hellinger distance between score distributions (HDy) "
     "and the median sweep (MS); the Methods give the references. "
     "Sensitivities, specificities and score distributions are estimated on a held-out "
@@ -3023,9 +3027,9 @@ SUPP.table(
     "approximation. %d of the %d newly included tests survive F4. Under F0, %d of "
     "the %d previously significant results loses significance%s, and that result "
     "was already flagged as resting on its effect size rather than its p-value. "
-    "The one claim that does not survive correction is the residual coverage "
-    "deficit of label-conditional conformal prediction, which is therefore "
-    "reported as an effect size throughout."
+    "Separately, and within its own family rather than under F0, the residual "
+    "coverage deficit of label-conditional conformal prediction does not survive "
+    "correction either, and is therefore reported as an effect size throughout."
     % (
         len(_fnew),
         len(fat),
@@ -3120,16 +3124,20 @@ SUPP.table(
     "are percentiles of a within-stratum bootstrap and do not include the "
     "variation of the control mean, so they are narrower than the true "
     "intervals. The underpowered rule used elsewhere in this work (fewer than 40 "
-    "compounds, or fewer than ten in the minority class) removes %d of %d "
-    "strata, which excludes almost every individual ATC class: the largest class "
-    "in the DILIrank validation set holds %d compounds. Of the %d strata that "
-    "remain, %d show a ratio above one whose interval excludes one, with ratios "
+    "compounds, or fewer than ten in the minority class) removes %d of the %d "
+    "strata evaluated, and %d of those left over is the DICTrank ATC-L stratum "
+    "listed a second time under another name, so %d distinct strata remain. The "
+    "rule excludes almost every individual ATC class: the largest class "
+    "in the DILIrank validation set holds %d compounds. Of those %d strata, "
+    "%d show a ratio above one whose interval excludes one, with ratios "
     "from %s to %s. The loss is therefore not concentrated anywhere, and no "
     "subgroup-based rule for withholding probabilities follows from it."
     % (
         int(_sgok.n_rep_valid.max()),
         len(_sgup),
         len(sgc),
+        len(sgc) - len(_sgup) - _ntotS,
+        _ntotS,
         int(sgc[(sgc.dataset == "DILIrank") & (sgc.stratum == "ATC L")].n.iloc[0]),
         _ntotS,
         _nexS,
