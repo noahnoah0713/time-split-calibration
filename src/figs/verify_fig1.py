@@ -95,7 +95,7 @@ sp2 = max(vals2) - min(vals2)
 print(f"  outer gap spread {sp2:.2f} mm  " + ("OK" if sp2 < 0.15 else "BAD"))
 if sp2 >= 0.15:
     fail.append(f"outer gap off by {sp2:.2f} mm off")
-print(f"  top margin {Y0 + H - B['a'][1]:.2f} mm   bottom margin {B['Random CV'][0]:.2f} mm")
+print(f"  top margin {Y0 + H - B['a'][1]:.2f} mm   bottom margin {B['Stratified CV'][0]:.2f} mm")
 
 # ---------------------------------------------------------------- 2. numbers
 print()

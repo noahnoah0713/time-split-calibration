@@ -30,6 +30,7 @@ Run
     python src/verify14.py
 """
 
+import glob
 import io
 import os
 import re
@@ -46,7 +47,12 @@ TEX = 2.845276  # 1 mm in LaTeX (TeX points)
 # measured by compiling the real class (2026-11-28).
 #   body  \documentclass[pdflatex,sn-mathphys-num,referee,lineno]{sn-jnl}
 #   supp  the same class + \geometry{landscape,a4paper,margin=20mm}
-TEXT_MM = {"figures.tex": 372.0 / TEX, "supplementary.tex": 714.16 / TEX}
+# The main-text figures are placed by the files under manuscript/floats/, which is
+# what make_manuscript.py expands into the submission; supplementary.tex places the
+# additional file's. Reading those two sources is what keeps this check on the
+# widths that are actually typeset.
+MAIN_MM = 372.0 / TEX
+SUPP_MM = 714.16 / TEX
 SCALE_LO, SCALE_HI = 0.95, 1.10
 TICK_PT = 6.0  # the smallest type in src/figs/
 RULE_PT = 0.5  # the thinnest line
@@ -83,15 +89,17 @@ def main():
     # skipped - the width check needs figures/ alone, and it is the point here.
     used, placed = set(), {}
     have_man = False
-    for n in ("figures.tex", "supplementary.tex"):
-        f = os.path.join(MAN, n)
+    sources = sorted(glob.glob(os.path.join(MAN, "floats", "fig_*.tex")))
+    sources.append(os.path.join(MAN, "supplementary.tex"))
+    for f in sources:
         if not os.path.exists(f):
             continue
         have_man = True
+        text_mm = SUPP_MM if os.path.basename(f) == "supplementary.tex" else MAIN_MM
         txt = io.open(f, encoding="utf-8").read()
         for opt, name in re.findall(r"\\includegraphics\[([^\]]*)\]\{([^}]+)\}", txt):
             used.add(name)
-            placed[name] = width_mm(opt, TEXT_MM[n])
+            placed[name] = width_mm(opt, text_mm)
 
     print("Figure width check - the placement width in the .tex against the real width")
     print("")

@@ -824,7 +824,11 @@ pc = pd.read_csv(f"{ROOT}/results/prevalence_control.csv")
 # The Korean strings are values stored in results/*.csv, so they are
 # lookup keys, not display text; the drawn label is the English one.
 KEY = {"DILIrank": "DILIrank (hepatotoxicity)", "DICTrank": "DICTrank (cardiotoxicity)"}
-DES = [("random_cv", "Random CV"), ("scaffold_cv", "Scaffold CV"), ("temporal", "Time split (T)")]
+DES = [
+    ("random_cv", "Stratified CV"),  # the caption and Table 1 both call it stratified
+    ("scaffold_cv", "Scaffold CV"),
+    ("temporal", "Time split (T)"),
+]
 for metric, lab, letter, x0, ax0, ym in (
     ("AUROC", "Discrimination (AUROC)", "d", COL_L0, COL_L0 + AXPAD, (0.48, 0.80)),
     ("ECE", "Calibration error (ECE)", "e", 88.0, 101.0, (0.0, 0.60)),

@@ -315,15 +315,8 @@ for i, (nm, col, letter) in enumerate((("DILIrank", DILI, "d"), ("DICTrank", DIC
     a.text(0.051, yd[0], "random split", fontsize=6.8, color=MUTE, va="center")
     a.text(0.051, yd[1], "time split", fontsize=6.8, color=col, va="center")
 
-# marker area carries the bin count, and nothing else in the panel says so
-ax.text(
-    (R2[1][2] + R2[2][2] + AXW2) / 2.0,
-    1.6,
-    "in (d) and (e) the marker area is the number of compounds in the bin",
-    fontsize=6.0,
-    color=MUTE,
-    va="baseline",
-    ha="center",
-)
+# The note that the marker area carries the bin count sat at y = 1.6 mm, below
+# the panels, where the figure's bottom edge cut off its descenders. The caption
+# already states it, so the note is dropped rather than given more margin.
 
 K.save(fig, ax, "Fig2_calibration_collapse", W, H)

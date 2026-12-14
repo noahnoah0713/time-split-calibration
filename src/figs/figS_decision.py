@@ -43,9 +43,12 @@ for (nm, col), (lx, tx, axx), letter in zip((("DILIrank", DILI), ("DICTrank", DI
     a.set_xticks([0, 0.2, 0.4, 0.6])
     # one scale for both panels: 0.2 of net benefit is the same height in
     # each, so the two can be compared by eye
-    ylo, yhi = -0.52, 0.82
+    # Low enough for the flag-every-compound curve, which reaches -0.731 at the
+    # highest threshold; at -0.52 it ran off the bottom of panel a at about 0.54
+    # and the arm the text compares against could not be read there.
+    ylo, yhi = -0.80, 0.82
     a.set_ylim(ylo, yhi)
-    a.set_yticks([-0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8])
+    a.set_yticks([-0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6, 0.8])
     a.set_xlabel("threshold probability", fontsize=6.4, labelpad=1.5)
     a.set_ylabel("net benefit", fontsize=7.0, labelpad=1.5)
     if letter == "a":
