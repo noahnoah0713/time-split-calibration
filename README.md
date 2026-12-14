@@ -73,7 +73,7 @@ The three FDA sources are public releases; the KEGG mapping is a cached
 lookup and is subject to KEGG's own terms. What ships here is the processed
 analysis set, not the raw downloads.
 
-`data/processed/` is all you need. Five of the 96 scripts in `src/` read raw
+`data/processed/` is all you need. Five of the 95 scripts in `src/` read raw
 files: `map_approval_year.py` and `dictrank_pipeline.py` build the processed
 data, and `ev_years.py`, `check_years.py` and `check_labels.py` audit it
 against the raw source. One consequence is that `year_evidence.csv`,
@@ -156,7 +156,7 @@ hand rather than from `rerun_all.sh`.
 ## Layout
 
 ```
-src/              96 analysis and verification scripts, plus src/figs/ (20 figure modules)
+src/              95 analysis and verification scripts, plus src/figs/ (20 figure modules)
 tests/            unit tests for the shared metric functions
 data/processed/   processed data the analyses read
 results/          every intermediate and final result: 103 CSV, 70 TXT, 2 JSON
