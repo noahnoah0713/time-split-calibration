@@ -151,3 +151,6 @@ src/figs/probs_cache.pkl
 # recomputing the null distribution and finish in 0.0 minutes. That is not a reproduction.
 /results/*_partial_*.csv
 /results/*_partial_*.meta.json
+
+# working documents, not part of the reproducibility archive
+Claude outputs/
