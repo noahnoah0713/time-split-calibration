@@ -144,7 +144,6 @@ src/figs/probs_cache.pkl
 /results/extra_calib_log.txt
 /results/determinism_log.txt
 /results/.!*!*
-/results/.!*!*
 
 # Resume caches for the permutation tests. Locally they are used to resume an interrupted run,
 # but in the repository a freshly cloned rerun_all.sh would read the cache instead of
@@ -153,4 +152,4 @@ src/figs/probs_cache.pkl
 /results/*_partial_*.meta.json
 
 # working documents, not part of the reproducibility archive
-Claude outputs/
+/Claude outputs/
